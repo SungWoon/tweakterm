@@ -5,6 +5,9 @@ import { ConfigStore } from '../config/store.js';
 import { AppWindow } from './app-window.js';
 import { parseCli } from './cli.js';
 import { registerIpc } from './ipc.js';
+import { allPtysExited } from './pty.js';
+
+const PTY_EXIT_TIMEOUT_MS = 5000;
 
 const options = parseCli(process.argv.slice(app.isPackaged ? 1 : 2));
 options.cwd ??= process.cwd();
@@ -26,7 +29,10 @@ function start() {
   registerIpc({ windowOf: (contents) => windows.get(contents.id), openWindow, configFile });
   config.on('change', () => windows.forEach((appWindow) => appWindow.reloadSettings()));
   app.on('second-instance', (_event, _argv, _cwd, request) => openWindow(request));
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', async () => {
+    await allPtysExited(PTY_EXIT_TIMEOUT_MS);
+    if (!windows.size) app.quit();
+  });
   openWindow(options);
 }
 

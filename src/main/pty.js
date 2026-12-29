@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import pty from 'node-pty';
 
 const HIGH_WATER = 1024 * 1024;
@@ -10,6 +11,14 @@ function childEnv(extra) {
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'term-wrapper' };
   for (const name of INHERITED_TERMINAL_VARS) delete env[name];
   return { ...env, ...extra };
+}
+
+const running = new Set();
+
+// Quitting while node-pty still waits for a shell to exit crashes the whole process.
+export async function allPtysExited(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (running.size && Date.now() < deadline) await delay(20);
 }
 
 export class PtyProcess {
@@ -26,6 +35,7 @@ export class PtyProcess {
       env: childEnv(env),
       name: 'xterm-256color',
     });
+    running.add(this);
     this.#pty.onData((data) => {
       this.#pending += data.length;
       if (!this.#paused && this.#pending > HIGH_WATER) {
@@ -35,6 +45,8 @@ export class PtyProcess {
       onData(data);
     });
     this.#pty.onExit(({ exitCode }) => {
+      running.delete(this);
+      if (!this.#alive) return;
       this.#alive = false;
       onExit(exitCode);
     });
