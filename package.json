@@ -8,6 +8,8 @@
   "scripts": {
     "postinstall": "install-electron",
     "start": "electron .",
+    "register": "electron scripts/register.js",
+    "unregister": "electron scripts/register.js --remove",
     "test": "node --test"
   },
   "dependencies": {

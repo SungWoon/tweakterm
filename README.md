@@ -12,6 +12,8 @@ bin\tw.cmd --profile claude
 
 `bin` 폴더를 `PATH`에 넣으면 어디서든 `tw`로 현재 폴더에서 열립니다.
 
+`npm run register`를 실행하면 `Win+R` 실행 창에 `tw`를 입력하거나 시작 메뉴에서 `term-wrapper`를 검색해 열 수 있습니다. 프로젝트 폴더를 옮기면 다시 실행하세요. `npm run unregister`는 등록을 지웁니다.
+
 | 옵션 | 내용 |
 | --- | --- |
 | `--profile`, `-p` | 실행할 프로필 이름 |

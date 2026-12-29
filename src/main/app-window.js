@@ -1,12 +1,10 @@
 import path from 'node:path';
 import { app, BrowserWindow, Menu, screen } from 'electron';
+import { APP_ID, ICON, launchArguments } from './identity.js';
 import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
-const APP_ROOT = path.join(ROOT, '..');
-const ICON = path.join(APP_ROOT, 'assets', 'icon.ico');
-const APP_ID = 'term-wrapper';
 const SHOW_TIMEOUT_MS = 5000;
 
 export class AppWindow {
@@ -39,7 +37,7 @@ export class AppWindow {
     this.window.setAppDetails({
       appId: APP_ID,
       appIconPath: ICON,
-      relaunchCommand: `"${process.execPath}" "${APP_ROOT}" --cwd "${app.getPath('home')}"`,
+      relaunchCommand: `"${process.execPath}" ${launchArguments(app.getPath('home'))}`,
       relaunchDisplayName: APP_ID,
     });
     // The page shows the window once it has the configured size; this covers a page that failed to load.
