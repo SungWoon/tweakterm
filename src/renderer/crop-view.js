@@ -41,11 +41,11 @@ export class CropView {
     const cols = Math.max(2, Math.floor(this.#stage.clientWidth / width));
     this.#visible = visible;
     if (cols !== this.#term.cols || total !== this.#term.rows) this.#term.resize(cols, total);
-    this.#slide();
+    // xterm updates its element size on the next paint, so reuse the size measured above.
+    this.#slide(height);
   }
 
-  #slide() {
-    const { height } = this.#cellSize();
+  #slide(height = this.#cellSize().height) {
     if (!height) return;
     const { baseY, viewportY, cursorY } = this.#term.buffer.active;
     const following = this.#revealCursor && this.#cursorShown && viewportY === baseY;
