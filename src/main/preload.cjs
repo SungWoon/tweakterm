@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('host', {
     close: send('tab:close'),
     activate: send('tab:activate'),
     popupMenu: send('tab:menu'),
+    notify: send('tab:notify'),
+    onReveal: listen('tab:reveal'),
     onAdd: listen('tab:add'),
     onSettings: listen('tab:settings'),
     onIcon: listen('tab:icon'),

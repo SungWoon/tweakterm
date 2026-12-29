@@ -38,6 +38,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
 
   on('tab:close', (appWindow, id) => appWindow.closeTab(id));
   on('tab:activate', (appWindow, id) => appWindow.activateTab(id));
+  on('tab:notify', (appWindow, request) => appWindow.notify(request));
   on('tab:menu', (appWindow) => appWindow.popupProfileMenu());
 
   on('pty:start', (appWindow, request) => appWindow.startPty(request));

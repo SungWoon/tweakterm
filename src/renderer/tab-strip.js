@@ -28,6 +28,7 @@ export class TabStrip {
       if (!this.#elements.has(tab)) this.#elements.set(tab, this.#createElement(tab));
       const element = this.#elements.get(tab);
       element.ariaSelected = String(tab === active);
+      element.classList.toggle('attention', tab.needsAttention);
       element.title = tab.title;
       element.querySelector('.tab-title').textContent = tab.title;
       const icon = element.querySelector('.tab-icon');

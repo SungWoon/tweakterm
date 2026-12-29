@@ -26,6 +26,10 @@ export const WINDOW_SCHEMA = {
   rows: { ...number(5, 200), integer: true, applyWhenDone: true },
 };
 
+export const BEHAVIOR_SCHEMA = {
+  desktopNotifications: flag,
+};
+
 export function matchesSchema({ type, min, max, integer, options }, value) {
   if (type === 'number') {
     return Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value));

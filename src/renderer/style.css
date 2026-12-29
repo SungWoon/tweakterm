@@ -71,6 +71,18 @@ body {
 
 .tab-icon[hidden] { display: none; }
 
+.tab.attention { opacity: 1; }
+
+.tab.attention::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: #ff9f43;
+}
+
 .tab-title {
   flex: 1;
   overflow: hidden;

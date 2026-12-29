@@ -2,7 +2,7 @@ import { APPEARANCE_SCHEMA, WINDOW_SCHEMA } from '../../config/schema.js';
 import { familyList, FONT_CHOICES, primaryFamily } from '../fonts.js';
 import { button, h, selectBox } from './dom.js';
 import { createControl } from './fields.js';
-import { appearanceEntry, overrides, profilesOf, schemeNames, windowEntry } from './model.js';
+import { appearanceEntry, globalEntry, overrides, profilesOf, schemeNames } from './model.js';
 
 const SHARED = '';
 const OTHER_FONT = '';
@@ -102,7 +102,7 @@ export class AppearanceSection {
       element: h('div', { className: 'field' },
         h('label', { className: 'row' }, h('span', { textContent: label }), control.element), reset),
       sync: (next) => {
-        const { value, canReset } = windowEntry(next, key);
+        const { value, canReset } = globalEntry(next, 'window', key);
         control.set(value);
         reset.style.visibility = canReset ? 'visible' : 'hidden';
       },

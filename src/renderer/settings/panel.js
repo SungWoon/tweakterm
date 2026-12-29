@@ -1,4 +1,5 @@
 import { AppearanceSection } from './appearance-section.js';
+import { BehaviorSection } from './behavior-section.js';
 import { ColorsSection } from './colors-section.js';
 import { button, h } from './dom.js';
 import { KeysSection } from './keys-section.js';
@@ -30,7 +31,8 @@ export class SettingsPanel {
       activeProfile,
       currentGrid,
     };
-    this.#sections = [AppearanceSection, ColorsSection, ProfilesSection, KeysSection].map((Section) => new Section(context));
+    this.#sections = [AppearanceSection, ColorsSection, ProfilesSection, BehaviorSection, KeysSection]
+      .map((Section) => new Section(context));
     [this.#current] = this.#sections;
     element.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.close();

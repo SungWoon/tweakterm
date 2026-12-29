@@ -1,6 +1,6 @@
 import { isObject } from './validate.js';
 
-const EDITABLE = ['defaultProfile', 'window', 'appearance', 'profiles', 'keys', 'colorSchemes'];
+const EDITABLE = ['defaultProfile', 'window', 'behavior', 'appearance', 'profiles', 'keys', 'colorSchemes'];
 
 function seed(defaults, user, [section, name, key]) {
   // A user file without profiles runs on the default ones; editing one must not drop the rest.

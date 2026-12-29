@@ -19,11 +19,18 @@ const tabs = new Tabs({
     const opened = await host.tabs.open(profile);
     showToast(opened.settings.errors.join('\n'));
     await loadFonts(opened.settings.appearance.fontFamily);
-    return new TerminalTab(opened, { container: byId('stage'), windowsBuild, onKey: handleKey, onTitle: renderTabs });
+    return new TerminalTab(opened, {
+      container: byId('stage'),
+      windowsBuild,
+      onKey: handleKey,
+      onTitle: renderTabs,
+      onAttention: raiseAttention,
+    });
   },
   // The shell of the first tab should start with the final window size.
   beforeStart: (tab) => (tabs.items.length === 1 ? fitWindow(tab) : undefined),
   onChange() {
+    tabs.active.needsAttention = false;
     host.tabs.activate(tabs.active.id);
     applyActiveSettings();
     renderTabs();
@@ -51,6 +58,14 @@ const settingsPanel = new SettingsPanel(byId('settings'), {
   onClose: () => tabs.active?.term.focus(),
   onError: showToast,
 });
+
+function raiseAttention(tab, message) {
+  const watched = tab === tabs.active && document.hasFocus();
+  if (watched || tab.needsAttention) return;
+  tab.needsAttention = true;
+  renderTabs();
+  host.tabs.notify({ id: tab.id, title: tab.title, message });
+}
 
 async function fitWindow(tab) {
   await host.window.resize(tab.windowSizeFor(tab.settings.window));
@@ -128,6 +143,10 @@ host.tabs.onSettings(async ({ id, settings }) => {
   if (settings.window.cols !== cols || settings.window.rows !== rows) fitWindow(tab);
   showToast(settings.errors.join('\n'));
 });
+host.tabs.onReveal((id) => {
+  const tab = tabs.find(id);
+  if (tab) tabs.activate(tab);
+});
 host.tabs.onIcon(({ id, icon }) => {
   const tab = tabs.find(id);
   if (!tab) return;
@@ -153,6 +172,10 @@ byId('minimize').addEventListener('click', () => host.window.minimize());
 byId('maximize').addEventListener('click', () => host.window.maximize());
 byId('close').addEventListener('click', () => host.window.close());
 window.addEventListener('focus', () => {
+  if (tabs.active?.needsAttention) {
+    tabs.active.needsAttention = false;
+    renderTabs();
+  }
   if (!settingsPanel.isOpen) tabs.active?.term.focus();
 });
 // Shortcuts that reach the page itself were not handled by a focused terminal.

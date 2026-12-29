@@ -34,9 +34,10 @@ export function appearanceEntry(config, profile, key) {
   };
 }
 
-export const windowEntry = ({ defaults, user }, key) => {
-  const value = own(user.window, key) ?? defaults.window[key];
-  return { path: ['window', key], value, canReset: value !== defaults.window[key] };
+// Settings outside the profiles: section is "window" or "behavior".
+export const globalEntry = ({ defaults, user }, section, key) => {
+  const value = own(user[section], key) ?? defaults[section][key];
+  return { value, canReset: value !== defaults[section][key] };
 };
 
 export const overrides = (config, profile, key) =>

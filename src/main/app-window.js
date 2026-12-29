@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { app, BrowserWindow, Menu, screen } from 'electron';
 import { APP_ID, ICON, launchArguments } from './identity.js';
+import { notify } from './notifier.js';
 import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
@@ -44,6 +45,7 @@ export class AppWindow {
     const showTimer = setTimeout(() => this.window.show(), SHOW_TIMEOUT_MS);
     this.window.once('show', () => clearTimeout(showTimer));
     this.window.once('closed', () => clearTimeout(showTimer));
+    this.window.on('focus', () => this.window.flashFrame(false));
     this.window.on('closed', () => this.#tabs.forEach((tab) => tab.pty?.kill()));
     this.window.loadFile(path.join(ROOT, 'renderer', 'index.html'));
   }
@@ -67,6 +69,22 @@ export class AppWindow {
   activateTab(id) {
     this.#activeId = id;
     this.#applyWindowStyle();
+  }
+
+  notify({ id, title, message }) {
+    if (!this.window.isFocused()) this.window.flashFrame(true);
+    if (!this.#tabs.get(id)?.settings.behavior.desktopNotifications) return;
+    notify({
+      title,
+      body: message,
+      onClick: () => {
+        if (this.window.isDestroyed()) return;
+        if (this.window.isMinimized()) this.window.restore();
+        this.window.show();
+        this.window.focus();
+        this.#send('tab:reveal', id);
+      },
+    });
   }
 
   async popupProfileMenu() {

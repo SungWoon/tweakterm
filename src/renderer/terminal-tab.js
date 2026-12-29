@@ -1,6 +1,7 @@
 import { Unicode11Addon } from '../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs';
 import { WebglAddon } from '../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs';
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
+import { notificationText, TitleActivity } from './attention.js';
 import { CropView } from './crop-view.js';
 import { terminalOptions } from './theme.js';
 
@@ -22,10 +23,11 @@ export class TerminalTab {
   #webgl = null;
   #hidingRows = true;
   #exited = false;
+  needsAttention = false;
   #programTitle;
   #customTitle = '';
 
-  constructor({ id, settings, icon }, { container, windowsBuild, onKey, onTitle }) {
+  constructor({ id, settings, icon }, { container, windowsBuild, onKey, onTitle, onAttention }) {
     this.id = id;
     this.settings = settings;
     this.icon = icon;
@@ -44,9 +46,18 @@ export class TerminalTab {
     this.term.unicode.activeVersion = '11';
     this.term.open(slider);
     this.term.attachCustomKeyEventHandler(onKey);
+    const activity = new TitleActivity();
+    const attend = (message) => onAttention(this, message);
+    this.term.onBell(() => attend('벨이 울렸습니다'));
+    this.term.parser.registerOscHandler(9, (data) => {
+      const text = notificationText(data);
+      if (text) attend(text);
+      return text !== null;
+    });
     this.term.onTitleChange((title) => {
       this.#programTitle = !title || EXECUTABLE_PATH.test(title) ? this.settings.profile : title;
       onTitle();
+      if (activity.stopped(title)) attend('작업을 끝냈거나 확인을 기다립니다');
     });
     this.#cropView = new CropView(this.term, { stage: this.#element, clip, slider });
   }
