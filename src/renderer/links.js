@@ -44,22 +44,39 @@ export function installLinks(term, { openUrl, openFile, resolvePaths, defaultFol
 
   term.options.linkHandler = { activate: whenCtrl(openUrl), allowNonHttpProtocols: true, ...hover };
   term.loadAddon(new WebLinksAddon(whenCtrl(openUrl), hover));
+  // xterm drops a link and asks again on every redraw, even between the press and release of a click.
+  // Answering the same line at once from the last lookup keeps the link in place.
+  let last = { key: null, files: [] };
+  const lookUp = async (key, request) => {
+    const files = await resolvePaths(request);
+    last = { key, files };
+    return files;
+  };
+
   term.registerLinkProvider({
-    async provideLinks(y, callback) {
+    provideLinks(y, callback) {
       const { text, cells } = readLogicalLine(term.buffer.active, y - 1);
       const found = findPaths(text);
-      if (!found.length) return callback(undefined);
+      if (!found.length) {
+        callback(undefined);
+        return;
+      }
       const folder = folderAt(term, y - 1) ?? defaultFolder;
-      const files = await resolvePaths({ folder, paths: found.map(({ path }) => path) });
-      const links = found.flatMap(({ index, length, line, column }, i) => (files[i]
-        ? [{
-          range: toRange(cells, index, length),
-          text: text.slice(index, index + length),
-          activate: whenCtrl(() => openFile({ file: files[i], line, column })),
-          ...hover,
-        }]
-        : []));
-      return callback(links.length ? links : undefined);
+      const answer = (files) => {
+        const links = found.flatMap(({ index, length, line, column }, i) => (files[i]
+          ? [{
+            range: toRange(cells, index, length),
+            text: text.slice(index, index + length),
+            activate: whenCtrl(() => openFile({ file: files[i], line, column })),
+            ...hover,
+          }]
+          : []));
+        callback(links.length ? links : undefined);
+      };
+      const key = `${folder}\n${text}`;
+      const pending = lookUp(key, { folder, paths: found.map(({ path }) => path) });
+      if (last.key === key) answer(last.files);
+      else pending.then(answer);
     },
   });
 
