@@ -26,8 +26,8 @@ export class Tabs {
     return this.#items.find((tab) => tab.id === id);
   }
 
-  async open(profile) {
-    const tab = await this.#create(profile);
+  async open(request) {
+    const tab = await this.#create(request);
     this.#items.push(tab);
     this.activate(tab);
     await this.#beforeStart(tab);

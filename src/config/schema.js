@@ -27,6 +27,7 @@ export const WINDOW_SCHEMA = {
 };
 
 export const BEHAVIOR_SCHEMA = {
+  restoreTabs: flag,
   desktopNotifications: flag,
 };
 

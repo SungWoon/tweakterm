@@ -13,12 +13,16 @@ export class AppWindow {
   #tabs = new Map();
   #activeId = null;
   #nextId = 1;
+  #onSession;
 
-  constructor(config, { profile, cwd }) {
+  constructor(config, { tabs, active }, onSession) {
     this.#config = config;
+    this.#onSession = onSession;
+    this.initial = { tabs, active };
+    this.session = this.initial;
+    const { cwd, profile } = tabs[active] ?? tabs[0];
     this.cwd = cwd;
     const { appearance, colors, profile: name } = config.resolve(profile);
-    this.initialProfile = name;
     this.window = new BrowserWindow({
       width: 1000,
       height: 640,
@@ -51,14 +55,19 @@ export class AppWindow {
   }
 
   get activeProfile() {
-    return this.#tabs.get(this.#activeId)?.profile ?? this.initialProfile;
+    return this.#tabs.get(this.#activeId)?.profile ?? this.initial.tabs[0].profile;
   }
 
-  async openTab(profile = this.activeProfile) {
+  async openTab({ profile = this.activeProfile, cwd = this.cwd } = {}) {
     const settings = this.#config.resolve(profile);
     const id = this.#nextId++;
-    this.#tabs.set(id, { profile: settings.profile, settings, pty: null });
-    return { id, settings, cwd: settings.launch.cwd || this.cwd, icon: await iconUrl(settings.launch) };
+    this.#tabs.set(id, { profile: settings.profile, settings, cwd, pty: null });
+    return { id, settings, cwd: settings.launch.cwd || cwd, icon: await iconUrl(settings.launch) };
+  }
+
+  saveSession(session) {
+    this.session = session;
+    this.#onSession();
   }
 
   closeTab(id) {
@@ -114,7 +123,7 @@ export class AppWindow {
     if (!tab || tab.pty) return;
     const { launch } = tab.settings;
     try {
-      tab.pty = new PtyProcess({ ...launch, cwd: launch.cwd || this.cwd }, { cols, rows }, {
+      tab.pty = new PtyProcess({ ...launch, cwd: launch.cwd || tab.cwd }, { cols, rows }, {
         onData: (data) => this.#send('pty:data', { id, data }),
         onExit: (code) => this.#send('pty:exit', {
           id,

@@ -10,17 +10,18 @@ import { showToast } from './toast.js';
 
 const { host } = window;
 const byId = (id) => document.getElementById(id);
-const { profile: initialProfile, windowsBuild } = await host.init();
+const { tabs: savedTabs, active: savedActive, windowsBuild } = await host.init();
 
 let titleBarOverride = null;
+let restoring = true;
 let findAction = () => undefined;
 
 const tabs = new Tabs({
-  create: async (profile) => {
-    const opened = await host.tabs.open(profile);
+  create: async (request) => {
+    const opened = await host.tabs.open(request);
     showToast(opened.settings.errors.join('\n'));
     await loadFonts(opened.settings.appearance.fontFamily);
-    return new TerminalTab(opened, {
+    const tab = new TerminalTab(opened, {
       container: byId('stage'),
       windowsBuild,
       onKey: handleKey,
@@ -28,6 +29,8 @@ const tabs = new Tabs({
       onAttention: raiseAttention,
       onSearchResults: (results) => searchBar.showResults(results),
     });
+    tab.rename(request?.name ?? '');
+    return tab;
   },
   // The shell of the first tab should start with the final window size.
   beforeStart: (tab) => (tabs.items.length === 1 ? fitWindow(tab) : undefined),
@@ -38,9 +41,16 @@ const tabs = new Tabs({
     applyActiveSettings();
     renderTabs();
     settingsPanel.refresh();
+    saveSession();
   },
-  onReorder: renderTabs,
-  onEmpty: () => host.window.close(),
+  onReorder() {
+    renderTabs();
+    saveSession();
+  },
+  onEmpty() {
+    saveSession();
+    host.window.close();
+  },
 });
 
 const tabStrip = new TabStrip(byId('tabs'), {
@@ -49,6 +59,7 @@ const tabStrip = new TabStrip(byId('tabs'), {
   onMove: (tab, index) => tabs.move(tab, index),
   onRename(tab, name) {
     if (name !== null) tab.rename(name);
+    saveSession();
     renderTabs();
     tabs.active?.term.focus();
   },
@@ -62,6 +73,11 @@ const settingsPanel = new SettingsPanel(byId('settings'), {
   onClose: () => tabs.active?.term.focus(),
   onError: showToast,
 });
+
+function saveSession() {
+  if (restoring) return;
+  host.tabs.saveSession({ tabs: tabs.items.map((tab) => tab.saved), active: Math.max(0, tabs.items.indexOf(tabs.active)) });
+}
 
 function raiseAttention(tab, message) {
   const watched = tab === tabs.active && document.hasFocus();
@@ -118,7 +134,7 @@ function applyActiveSettings() {
 }
 
 function renderTabs() {
-  document.title = tabs.active?.title ?? initialProfile;
+  document.title = tabs.active?.title ?? '';
   tabStrip.render(tabs);
 }
 
@@ -132,7 +148,7 @@ function handleKey(event) {
   return false;
 }
 
-host.tabs.onAdd((profile) => tabs.open(profile));
+host.tabs.onAdd((profile) => tabs.open({ profile }));
 host.tabs.onSettings(async ({ id, settings }) => {
   const tab = tabs.find(id);
   if (!tab) return;
@@ -191,5 +207,12 @@ byId('settings').addEventListener('keydown', (event) => {
   settingsPanel.close();
 });
 
-await tabs.open(initialProfile);
+// Shells change folders without telling, so the folders are read again whenever the window is left.
+window.addEventListener('blur', saveSession);
+window.addEventListener('beforeunload', saveSession);
+
+for (const saved of savedTabs) await tabs.open(saved);
+if (tabs.items[savedActive]) tabs.activate(tabs.items[savedActive]);
+restoring = false;
+saveSession();
 host.window.show();

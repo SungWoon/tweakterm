@@ -14,7 +14,8 @@ contextBridge.exposeInMainWorld('host', {
     onChange: listen('config:changed'),
   },
   tabs: {
-    open: (profile) => ipcRenderer.invoke('tab:open', profile),
+    open: (request) => ipcRenderer.invoke('tab:open', request),
+    saveSession: send('session:save'),
     close: send('tab:close'),
     activate: send('tab:activate'),
     popupMenu: send('tab:menu'),

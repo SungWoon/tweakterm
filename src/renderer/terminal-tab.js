@@ -4,7 +4,7 @@ import { WebglAddon } from '../../node_modules/@xterm/addon-webgl/lib/addon-webg
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { notificationText, TitleActivity } from './attention.js';
 import { CropView } from './crop-view.js';
-import { installLinks } from './links.js';
+import { folderAt, installLinks } from './links.js';
 import { terminalOptions } from './theme.js';
 
 const { pty, clipboard, links } = window.host;
@@ -71,6 +71,18 @@ export class TerminalTab {
 
   get title() {
     return this.#customTitle || this.#programTitle;
+  }
+
+  // What it takes to open this tab again.
+  get saved() {
+    const { baseY, cursorY } = this.term.buffer.active;
+    // Full-screen programs hide the prompt, so the last known folder is kept.
+    this.cwd = folderAt(this.term, baseY + cursorY) ?? this.cwd;
+    return {
+      profile: this.settings.profile,
+      name: this.#customTitle,
+      cwd: this.cwd,
+    };
   }
 
   // An empty name goes back to the title set by the program.

@@ -26,10 +26,10 @@ export function registerIpc({ windowOf, openWindow, config }) {
     });
 
   ipcMain.handle('init', (event) => ({
-    profile: windowOf(event.sender).initialProfile,
+    ...windowOf(event.sender).initial,
     windowsBuild: Number(os.release().split('.')[2]),
   }));
-  ipcMain.handle('tab:open', (event, profile) => windowOf(event.sender).openTab(profile));
+  ipcMain.handle('tab:open', (event, request) => windowOf(event.sender).openTab(request));
   ipcMain.handle('window:resize', (event, size) => windowOf(event.sender).resize(size));
   ipcMain.handle('config:read', () => config.snapshot);
   ipcMain.handle('config:update', (_event, { path, value }) => config.update(path, value));
@@ -40,6 +40,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
   on('tab:close', (appWindow, id) => appWindow.closeTab(id));
   on('tab:activate', (appWindow, id) => appWindow.activateTab(id));
   on('tab:notify', (appWindow, request) => appWindow.notify(request));
+  on('session:save', (appWindow, session) => appWindow.saveSession(session));
   on('tab:menu', (appWindow) => appWindow.popupProfileMenu());
 
   on('pty:start', (appWindow, request) => appWindow.startPty(request));
@@ -62,6 +63,6 @@ export function registerIpc({ windowOf, openWindow, config }) {
   on('window:minimize', (appWindow) => appWindow.window.minimize());
   on('window:maximize', (appWindow) => appWindow.toggleMaximize());
   on('window:close', (appWindow) => appWindow.close());
-  on('window:new', ({ activeProfile, cwd }) => openWindow({ profile: activeProfile, cwd }));
+  on('window:new', ({ activeProfile, cwd }) => openWindow({ tabs: [{ profile: activeProfile, cwd }], active: 0 }));
   on('config:open', () => openInEditor(config.file));
 }
