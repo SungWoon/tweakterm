@@ -1,92 +1,103 @@
-import { CropView } from './crop-view.js';
 import { createKeymap } from './keys.js';
-import { connectPty, createTerminal } from './terminal.js';
-import { applyPageTheme, terminalOptions } from './theme.js';
+import { renderTabStrip } from './tab-strip.js';
+import { Tabs } from './tabs.js';
+import { TerminalTab } from './terminal-tab.js';
+import { applyPageTheme } from './theme.js';
 import { showToast } from './toast.js';
 
 const { host } = window;
 const byId = (id) => document.getElementById(id);
+const { profile: initialProfile, windowsBuild } = await host.init();
 
-const { settings: initial, windowsBuild } = await host.init();
-let settings = initial;
-let hidingRows = true;
-let titleBar = initial.appearance.titleBar;
-let findAction;
+let titleBarOverride = null;
+let findAction = () => undefined;
 
-applyPageTheme(settings);
-const term = createTerminal(byId('slider'), terminalOptions(settings), windowsBuild);
-const cropView = new CropView(term, { stage: byId('stage'), clip: byId('clip'), slider: byId('slider') });
+const tabs = new Tabs({
+  create: async (profile) => {
+    const opened = await host.tabs.open(profile);
+    showToast(opened.settings.errors.join('\n'));
+    return new TerminalTab(opened, { container: byId('stage'), windowsBuild, onKey: handleKey, onTitle: renderTabs });
+  },
+  onChange() {
+    host.tabs.activate(tabs.active.id);
+    applyActiveSettings();
+    renderTabs();
+  },
+  onEmpty: () => host.window.close(),
+});
 
-function updateCrop() {
-  const { hideTop, hideBottom, revealCursor } = settings.appearance;
-  cropView.configure({
-    hideTop: hidingRows ? hideTop : 0,
-    hideBottom: hidingRows ? hideBottom : 0,
-    revealCursor,
-  });
-}
-
-function updateTitleBar() {
-  document.body.classList.toggle('no-titlebar', !titleBar);
-}
-
-function copySelection() {
-  if (!term.hasSelection()) return;
-  host.clipboard.write(term.getSelection());
-  term.clearSelection();
+function closeTab(tab) {
+  host.tabs.close(tab.id);
+  tabs.close(tab);
 }
 
 const actions = {
-  toggleHide() {
-    hidingRows = !hidingRows;
-    updateCrop();
-  },
+  newTab: () => tabs.open(),
+  closeTab: () => closeTab(tabs.active),
+  nextTab: () => tabs.step(1),
+  previousTab: () => tabs.step(-1),
+  toggleHide: () => tabs.active.toggleHide(),
   toggleTitleBar() {
-    titleBar = !titleBar;
+    titleBarOverride = !titleBarShown();
     updateTitleBar();
   },
   newWindow: () => host.window.open(),
   openConfig: () => host.openConfig(),
-  copy: copySelection,
-  paste: async () => term.paste(await host.clipboard.read()),
+  copy: () => tabs.active.copySelection(),
+  paste: () => tabs.active.paste(),
 };
 
-function applySettings(next) {
-  settings = next;
-  titleBar = next.appearance.titleBar;
-  findAction = createKeymap(next.keys, actions);
-  applyPageTheme(next);
-  Object.assign(term.options, terminalOptions(next));
-  updateTitleBar();
-  updateCrop();
-  // Font metrics are only final after xterm has repainted.
-  requestAnimationFrame(() => requestAnimationFrame(() => cropView.layout()));
-  showToast(next.errors.join('\n'));
+const titleBarShown = () => titleBarOverride ?? tabs.active.settings.appearance.titleBar;
+
+function updateTitleBar() {
+  document.body.classList.toggle('no-titlebar', !titleBarShown());
 }
 
-term.attachCustomKeyEventHandler((event) => {
+function applyActiveSettings() {
+  const { settings } = tabs.active;
+  findAction = createKeymap(settings.keys, actions);
+  applyPageTheme(settings);
+  updateTitleBar();
+}
+
+function renderTabs() {
+  document.title = tabs.active?.title ?? initialProfile;
+  renderTabStrip(byId('tabs'), tabs, { onSelect: (tab) => tabs.activate(tab), onClose: closeTab });
+}
+
+function handleKey(event) {
   if (event.type !== 'keydown') return true;
   const isCtrlC = event.ctrlKey && !event.shiftKey && !event.altKey && event.code === 'KeyC';
-  const action = isCtrlC && term.hasSelection() ? copySelection : findAction(event);
+  const action = isCtrlC && tabs.active.term.hasSelection() ? actions.copy : findAction(event);
   if (!action) return true;
   event.preventDefault();
   action();
   return false;
+}
+
+host.tabs.onAdd((profile) => tabs.open(profile));
+host.tabs.onSettings(({ id, settings }) => {
+  const tab = tabs.find(id);
+  if (!tab) return;
+  tab.applySettings(settings);
+  if (tab !== tabs.active) return;
+  titleBarOverride = null;
+  applyActiveSettings();
+  showToast(settings.errors.join('\n'));
+});
+host.pty.onData(({ id, data }) => tabs.find(id)?.receive(data));
+host.pty.onExit(({ id, failure }) => {
+  const tab = tabs.find(id);
+  if (!tab) return;
+  if (failure) tab.fail(failure);
+  else closeTab(tab);
 });
 
-const setTitle = (title) => {
-  document.title = title;
-  byId('title').textContent = title;
-};
-setTitle(settings.profile);
-term.onTitleChange((title) => setTitle(title || settings.profile));
-
+byId('new-tab').addEventListener('click', () => actions.newTab());
+byId('tab-menu').addEventListener('click', () => host.tabs.popupMenu());
 byId('minimize').addEventListener('click', () => host.window.minimize());
 byId('maximize').addEventListener('click', () => host.window.maximize());
 byId('close').addEventListener('click', () => host.window.close());
-window.addEventListener('focus', () => term.focus());
+window.addEventListener('focus', () => tabs.active?.term.focus());
 
-applySettings(settings);
-host.onSettings(applySettings);
-connectPty(term, host.pty);
-term.focus();
+await tabs.open(initialProfile);

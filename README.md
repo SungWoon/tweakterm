@@ -18,6 +18,10 @@ bin\tw.cmd --profile claude
 | `--cwd` | 시작 폴더 |
 | `--config` | 다른 설정 파일로 별도 프로세스 실행 |
 
+## 탭
+
+탭은 제목 표시줄에 표시됩니다. `+`는 현재 탭과 같은 프로필로, `▾`는 프로필을 골라서 새 탭을 엽니다. 탭은 가운데 버튼 클릭이나 `×`로 닫고, 마지막 탭을 닫으면 창도 닫힙니다. 색, 배경, 투명도, 줄 숨김은 선택한 탭의 프로필을 따릅니다. 제목 표시줄을 숨기면 탭도 가려지지만 단축키로 바꿀 수 있습니다.
+
 ## 설정
 
 첫 실행 때 `%USERPROFILE%\.term-wrapper\config.json`이 생깁니다. 저장하면 열린 창에 바로 반영됩니다. 잘못된 값은 창 오른쪽 아래에 표시되고 기본값이 쓰입니다.
@@ -45,7 +49,10 @@ bin\tw.cmd --profile claude
 
 | 기본값 | 동작 |
 | --- | --- |
-| `Ctrl+Shift+H` | 줄 숨김 켜기/끄기 |
+| `Ctrl+Shift+T` | 같은 프로필로 새 탭 |
+| `Ctrl+Shift+W` | 탭 닫기 |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | 다음/이전 탭 |
+| `Ctrl+Shift+H` | 현재 탭의 줄 숨김 켜기/끄기 |
 | `Ctrl+Shift+B` | 제목 표시줄 켜기/끄기 |
 | `Ctrl+Shift+N` | 같은 프로필로 새 창 |
 | `Ctrl+,` | 설정 파일 열기 |
@@ -56,5 +63,5 @@ bin\tw.cmd --profile claude
 
 - `src/config` 설정 파일 읽기, 검사, 프로필 합치기
 - `src/main` 창, ConPTY 프로세스, IPC
-- `src/renderer` 터미널 화면, 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
+- `src/renderer` 탭(`tabs.js`, `tab-strip.js`), 터미널 화면(`terminal-tab.js`), 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
 - `test` `npm test`로 실행

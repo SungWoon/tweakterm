@@ -27,6 +27,10 @@
     }
   },
   "keys": {
+    "newTab": "Ctrl+Shift+T",
+    "closeTab": "Ctrl+Shift+W",
+    "nextTab": "Ctrl+Tab",
+    "previousTab": "Ctrl+Shift+Tab",
     "toggleHide": "Ctrl+Shift+H",
     "toggleTitleBar": "Ctrl+Shift+B",
     "newWindow": "Ctrl+Shift+N",

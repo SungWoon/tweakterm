@@ -1,0 +1,114 @@
+import path from 'node:path';
+import { BrowserWindow, Menu } from 'electron';
+import { PtyProcess } from './pty.js';
+
+const ROOT = path.join(import.meta.dirname, '..');
+
+export class AppWindow {
+  #config;
+  #tabs = new Map();
+  #activeId = null;
+  #nextId = 1;
+
+  constructor(config, { profile, cwd }) {
+    this.#config = config;
+    this.cwd = cwd;
+    const { appearance, colors, profile: name } = config.resolve(profile);
+    this.initialProfile = name;
+    this.window = new BrowserWindow({
+      width: 1000,
+      height: 640,
+      minWidth: 300,
+      minHeight: 120,
+      frame: false,
+      show: false,
+      title: name,
+      backgroundColor: colors.background,
+      opacity: appearance.opacity,
+      webPreferences: { preload: path.join(ROOT, 'main', 'preload.cjs') },
+    });
+    this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    this.window.webContents.on('will-navigate', (event) => event.preventDefault());
+    this.window.once('ready-to-show', () => this.window.show());
+    this.window.on('closed', () => this.#tabs.forEach((tab) => tab.pty?.kill()));
+    this.window.loadFile(path.join(ROOT, 'renderer', 'index.html'));
+  }
+
+  get activeProfile() {
+    return this.#tabs.get(this.#activeId)?.profile ?? this.initialProfile;
+  }
+
+  openTab(profile = this.activeProfile) {
+    const settings = this.#config.resolve(profile);
+    const id = this.#nextId++;
+    this.#tabs.set(id, { profile: settings.profile, settings, pty: null });
+    return { id, settings };
+  }
+
+  closeTab(id) {
+    this.#tabs.get(id)?.pty?.kill();
+    this.#tabs.delete(id);
+  }
+
+  activateTab(id) {
+    this.#activeId = id;
+    this.#applyWindowStyle();
+  }
+
+  popupProfileMenu() {
+    const items = this.#config.profiles.map((profile) => ({
+      label: profile.replaceAll('&', '&&'),
+      click: () => this.#send('tab:add', profile),
+    }));
+    Menu.buildFromTemplate(items).popup({ window: this.window });
+  }
+
+  reloadSettings() {
+    for (const [id, tab] of this.#tabs) {
+      tab.settings = this.#config.resolve(tab.profile);
+      this.#send('tab:settings', { id, settings: tab.settings });
+    }
+    this.#applyWindowStyle();
+  }
+
+  startPty({ id, cols, rows }) {
+    const tab = this.#tabs.get(id);
+    if (!tab || tab.pty) return;
+    const { launch } = tab.settings;
+    try {
+      tab.pty = new PtyProcess({ ...launch, cwd: launch.cwd || this.cwd }, { cols, rows }, {
+        onData: (data) => this.#send('pty:data', { id, data }),
+        onExit: (code) => this.#send('pty:exit', {
+          id,
+          failure: code === 0 ? null : `process exited with code ${code}`,
+        }),
+      });
+    } catch (error) {
+      this.#send('pty:exit', { id, failure: `could not start ${launch.command}: ${error.message}` });
+    }
+  }
+
+  ptyOf(id) {
+    return this.#tabs.get(id)?.pty;
+  }
+
+  close() {
+    if (!this.window.isDestroyed()) this.window.close();
+  }
+
+  toggleMaximize() {
+    if (this.window.isMaximized()) this.window.unmaximize();
+    else this.window.maximize();
+  }
+
+  #applyWindowStyle() {
+    const settings = this.#tabs.get(this.#activeId)?.settings;
+    if (!settings) return;
+    this.window.setOpacity(settings.appearance.opacity);
+    this.window.setBackgroundColor(settings.colors.background);
+  }
+
+  #send(channel, payload) {
+    if (!this.window.isDestroyed()) this.window.webContents.send(channel, payload);
+  }
+}

@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveSettings } from './resolve.js';
+import { profileNames, resolveSettings } from './resolve.js';
 import { isObject } from './validate.js';
 
 const DEFAULTS_FILE = path.join(import.meta.dirname, 'default-config.json');
@@ -28,6 +28,10 @@ export class ConfigStore extends EventEmitter {
         this.emit('change');
       }, RELOAD_DELAY_MS);
     });
+  }
+
+  get profiles() {
+    return profileNames(this.#defaults, this.#user);
   }
 
   resolve(profile) {

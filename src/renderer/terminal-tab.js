@@ -1,0 +1,132 @@
+import { Unicode11Addon } from '../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs';
+import { WebglAddon } from '../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs';
+import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
+import { CropView } from './crop-view.js';
+import { terminalOptions } from './theme.js';
+
+const { pty, clipboard } = window.host;
+
+// ConPTY reports the executable path as the title until the program sets its own.
+const EXECUTABLE_PATH = /^[a-z]:\\.*\.exe\s*$/i;
+
+function createElement(className, parent) {
+  const element = document.createElement('div');
+  element.className = className;
+  parent.append(element);
+  return element;
+}
+
+export class TerminalTab {
+  #element;
+  #cropView;
+  #webgl = null;
+  #hidingRows = true;
+  #exited = false;
+
+  constructor({ id, settings }, { container, windowsBuild, onKey, onTitle }) {
+    this.id = id;
+    this.settings = settings;
+    this.title = settings.profile;
+    this.#element = createElement('pane', container);
+    const clip = createElement('clip', this.#element);
+    const slider = createElement('slider', clip);
+
+    this.term = new Terminal({
+      ...terminalOptions(settings),
+      allowProposedApi: true,
+      allowTransparency: true,
+      windowsPty: { backend: 'conpty', buildNumber: windowsBuild },
+    });
+    this.term.loadAddon(new Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+    this.term.open(slider);
+    this.term.attachCustomKeyEventHandler(onKey);
+    this.term.onTitleChange((title) => {
+      this.title = !title || EXECUTABLE_PATH.test(title) ? this.settings.profile : title;
+      onTitle();
+    });
+    this.#cropView = new CropView(this.term, { stage: this.#element, clip, slider });
+  }
+
+  start() {
+    this.#updateCrop();
+    this.term.onData((data) => {
+      if (!this.#exited) pty.input({ id: this.id, data });
+    });
+    this.term.onResize(({ cols, rows }) => pty.resize({ id: this.id, cols, rows }));
+    pty.start({ id: this.id, cols: this.term.cols, rows: this.term.rows });
+  }
+
+  // Browsers cap the number of WebGL contexts, so only the shown tab holds one.
+  show() {
+    this.#element.hidden = false;
+    if (!this.#webgl) {
+      this.#webgl = new WebglAddon();
+      this.#webgl.onContextLoss(() => this.#releaseWebgl());
+      this.term.loadAddon(this.#webgl);
+    }
+    this.#layoutAfterPaint();
+    this.term.focus();
+  }
+
+  hide() {
+    this.#releaseWebgl();
+    this.#element.hidden = true;
+  }
+
+  dispose() {
+    this.#releaseWebgl();
+    this.term.dispose();
+    this.#element.remove();
+  }
+
+  receive(data) {
+    this.term.write(data, () => pty.acknowledge({ id: this.id, length: data.length }));
+  }
+
+  fail(message) {
+    this.#exited = true;
+    this.term.write(`\x1b[?25h\x1b[0m\r\n\x1b[31m[${message}]\x1b[0m\r\n`);
+  }
+
+  applySettings(settings) {
+    this.settings = settings;
+    Object.assign(this.term.options, terminalOptions(settings));
+    this.#updateCrop();
+    this.#layoutAfterPaint();
+  }
+
+  toggleHide() {
+    this.#hidingRows = !this.#hidingRows;
+    this.#updateCrop();
+  }
+
+  copySelection() {
+    if (!this.term.hasSelection()) return;
+    clipboard.write(this.term.getSelection());
+    this.term.clearSelection();
+  }
+
+  async paste() {
+    this.term.paste(await clipboard.read());
+  }
+
+  #updateCrop() {
+    const { hideTop, hideBottom, revealCursor } = this.settings.appearance;
+    this.#cropView.configure({
+      hideTop: this.#hidingRows ? hideTop : 0,
+      hideBottom: this.#hidingRows ? hideBottom : 0,
+      revealCursor,
+    });
+  }
+
+  // Font metrics are only final after xterm has repainted.
+  #layoutAfterPaint() {
+    requestAnimationFrame(() => requestAnimationFrame(() => this.#cropView.layout()));
+  }
+
+  #releaseWebgl() {
+    this.#webgl?.dispose();
+    this.#webgl = null;
+  }
+}

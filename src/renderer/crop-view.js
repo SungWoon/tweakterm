@@ -46,6 +46,7 @@ export class CropView {
 
   #slide() {
     const { height } = this.#cellSize();
+    if (!height) return;
     const { baseY, viewportY, cursorY } = this.#term.buffer.active;
     const following = this.#revealCursor && this.#cursorShown && viewportY === baseY;
     const first = firstVisibleRow({
@@ -60,6 +61,7 @@ export class CropView {
 
   #cellSize() {
     const screen = this.#slider.querySelector('.xterm-screen');
+    if (!screen) return { width: 0, height: 0 };
     return { width: screen.offsetWidth / this.#term.cols, height: screen.offsetHeight / this.#term.rows };
   }
 

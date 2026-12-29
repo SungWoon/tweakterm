@@ -36,16 +36,43 @@ body {
   -webkit-app-region: drag;
 }
 
-#title {
-  flex: 1;
+#tabs {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+}
+
+.tab {
+  display: flex;
+  flex: 0 1 200px;
+  min-width: 48px;
+  align-items: center;
   padding-left: 12px;
+  opacity: 0.55;
+  -webkit-app-region: no-drag;
+}
+
+.tab:hover { opacity: 0.8; }
+
+.tab[aria-selected="true"] {
+  opacity: 1;
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--fg) 60%, transparent);
+}
+
+.tab-title {
+  flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  opacity: 0.7;
+}
+
+#drag-space {
+  flex: 1;
+  min-width: 40px;
 }
 
 #titlebar button {
+  flex: none;
   width: 46px;
   height: 100%;
   border: 0;
@@ -54,6 +81,9 @@ body {
   font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets";
   -webkit-app-region: no-drag;
 }
+
+#titlebar .tab-close { width: 28px; }
+#titlebar #new-tab, #titlebar #tab-menu { width: 32px; }
 
 #titlebar button:hover { background: color-mix(in srgb, var(--fg) 15%, transparent); }
 #titlebar #close:hover { background: #c42b1c; color: #fff; }
@@ -77,7 +107,10 @@ body.no-titlebar::before {
 body.no-titlebar #stage { margin-top: var(--padding); }
 
 /* clip, unlike hidden, cannot be scrolled when the IME textarea gets focus in a cropped row. */
-#clip { overflow: clip; }
+.clip { overflow: clip; }
+
+.pane { height: 100%; }
+.pane[hidden] { display: none; }
 
 #toast {
   position: fixed;

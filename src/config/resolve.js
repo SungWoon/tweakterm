@@ -5,9 +5,13 @@ const own = (object, key) => (isObject(object) && Object.hasOwn(object, key) ? o
 export const expandEnv = (value, env) =>
   value.replace(/%([^%]+)%/g, (whole, name) => env[name] ?? whole);
 
+const profilesOf = (defaults, user) => (isObject(user.profiles) ? user.profiles : defaults.profiles);
+
+export const profileNames = (defaults, user) => Object.keys(profilesOf(defaults, user));
+
 export function resolveSettings(defaults, user, requestedProfile, env = process.env) {
   const errors = [];
-  const profiles = isObject(user.profiles) ? user.profiles : defaults.profiles;
+  const profiles = profilesOf(defaults, user);
   const name = requestedProfile || user.defaultProfile || defaults.defaultProfile;
   let profile = own(profiles, name);
   if (!isObject(profile)) {

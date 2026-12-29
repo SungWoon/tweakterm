@@ -11,14 +11,15 @@
 <body>
   <div id="background"></div>
   <header id="titlebar">
-    <span id="title"></span>
+    <div id="tabs" role="tablist"></div>
+    <button id="new-tab" aria-label="New tab" tabindex="-1">&#xE710;</button>
+    <button id="tab-menu" aria-label="New tab with profile" tabindex="-1">&#xE70D;</button>
+    <div id="drag-space"></div>
     <button id="minimize" aria-label="Minimize" tabindex="-1">&#xE921;</button>
     <button id="maximize" aria-label="Maximize" tabindex="-1">&#xE922;</button>
     <button id="close" aria-label="Close" tabindex="-1">&#xE8BB;</button>
   </header>
-  <main id="stage">
-    <div id="clip"><div id="slider"></div></div>
-  </main>
+  <main id="stage"></main>
   <div id="toast" role="status" hidden></div>
 </body>
 </html>

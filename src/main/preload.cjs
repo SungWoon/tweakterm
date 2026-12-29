@@ -5,8 +5,15 @@ const listen = (channel) => (handler) => ipcRenderer.on(channel, (_event, payloa
 
 contextBridge.exposeInMainWorld('host', {
   init: () => ipcRenderer.invoke('init'),
-  onSettings: listen('settings'),
   openConfig: send('config:open'),
+  tabs: {
+    open: (profile) => ipcRenderer.invoke('tab:open', profile),
+    close: send('tab:close'),
+    activate: send('tab:activate'),
+    popupMenu: send('tab:menu'),
+    onAdd: listen('tab:add'),
+    onSettings: listen('tab:settings'),
+  },
   pty: {
     start: send('pty:start'),
     input: send('pty:input'),
