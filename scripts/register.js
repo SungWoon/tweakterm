@@ -21,6 +21,8 @@ function register() {
   });
   if (!created) throw new Error(`could not write ${SHORTCUT}`);
   execFileSync('reg.exe', ['add', RUN_KEY, '/ve', '/t', 'REG_SZ', '/d', SHORTCUT, '/f'], { stdio: 'ignore' });
+  // Explorer keeps showing the previous taskbar icon until it is told to reload icons.
+  execFileSync('ie4uinit.exe', ['-show'], { stdio: 'ignore' });
   console.log(`registered: Win+R "tw", ${SHORTCUT}`);
 }
 

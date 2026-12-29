@@ -74,5 +74,5 @@ bin\tw.cmd --profile claude
 - `src/renderer/settings` 설정 화면
 - `src/main` 창, ConPTY 프로세스, IPC
 - `src/renderer` 탭(`tabs.js`, `tab-strip.js`), 터미널 화면(`terminal-tab.js`), 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
-- `assets/icon.ico` 아이콘. `python scripts/make-icon.py`로 다시 만듦
+- `assets/terminal.ico` 아이콘. `python scripts/make-icon.py`로 다시 만듦
 - `test` `npm test`로 실행

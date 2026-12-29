@@ -1,4 +1,7 @@
-"""Draws assets/icon.ico. Run with: python scripts/make-icon.py (needs Pillow)."""
+"""Draws assets/terminal.ico. Run with: python scripts/make-icon.py (needs Pillow).
+
+Windows caches icons: run "npm run register" after changing the drawing.
+"""
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -9,7 +12,7 @@ BODY_TOP = (72, 75, 82)
 BODY_BOTTOM = (46, 48, 54)
 TABS = [(0, 0.345, (204, 208, 216)), (0.345, 0.67, (150, 155, 166)), (0.67, 1, (100, 105, 117))]
 GLYPH = (240, 242, 246)
-OUTPUT = Path(__file__).parent.parent / "assets" / "icon.ico"
+OUTPUT = Path(__file__).parent.parent / "assets" / "terminal.ico"
 
 
 def vertical_gradient(width, height, top, bottom):
