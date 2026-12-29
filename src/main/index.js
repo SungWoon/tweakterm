@@ -4,8 +4,9 @@ import { app, Menu } from 'electron';
 import { ConfigStore } from '../config/store.js';
 import { AppWindow } from './app-window.js';
 import { parseCli } from './cli.js';
-import { APP_ID } from './identity.js';
+import { APP_ID, APP_ROOT } from './identity.js';
 import { registerIpc } from './ipc.js';
+import { snapshotPage } from './page-snapshot.js';
 import { allPtysExited } from './pty.js';
 import { SessionStore, withRequestedTab } from './session-store.js';
 
@@ -18,6 +19,7 @@ function start() {
   const configFile = path.resolve(options.config ?? path.join(os.homedir(), '.term-wrapper', 'config.json'));
   const config = new ConfigStore(configFile);
   const store = new SessionStore(path.join(path.dirname(configFile), 'session.json'));
+  const pageRoot = snapshotPage(APP_ROOT);
   const restoresTabs = () => config.resolve().behavior.restoreTabs;
 
   const saveSession = () => {
@@ -26,7 +28,7 @@ function start() {
   };
 
   const openWindow = (session) => {
-    const appWindow = new AppWindow(config, session, saveSession);
+    const appWindow = new AppWindow(config, session, { pageRoot, onSession: saveSession });
     const { id } = appWindow.window.webContents;
     windows.set(id, appWindow);
     appWindow.window.on('closed', () => {

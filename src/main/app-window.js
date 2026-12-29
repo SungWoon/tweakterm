@@ -5,7 +5,6 @@ import { notify } from './notifier.js';
 import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
-const ROOT = path.join(import.meta.dirname, '..');
 const SHOW_TIMEOUT_MS = 5000;
 
 export class AppWindow {
@@ -15,7 +14,7 @@ export class AppWindow {
   #nextId = 1;
   #onSession;
 
-  constructor(config, { tabs, active }, onSession) {
+  constructor(config, { tabs, active }, { pageRoot, onSession }) {
     this.#config = config;
     this.#onSession = onSession;
     this.initial = { tabs, active };
@@ -34,7 +33,7 @@ export class AppWindow {
       icon: ICON,
       backgroundColor: colors.background,
       opacity: appearance.opacity,
-      webPreferences: { preload: path.join(ROOT, 'main', 'preload.cjs') },
+      webPreferences: { preload: path.join(pageRoot, 'main', 'preload.cjs') },
     });
     this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     this.window.webContents.on('will-navigate', (event) => event.preventDefault());
@@ -51,7 +50,7 @@ export class AppWindow {
     this.window.once('closed', () => clearTimeout(showTimer));
     this.window.on('focus', () => this.window.flashFrame(false));
     this.window.on('closed', () => this.#tabs.forEach((tab) => tab.pty?.kill()));
-    this.window.loadFile(path.join(ROOT, 'renderer', 'index.html'));
+    this.window.loadFile(path.join(pageRoot, 'renderer', 'index.html'));
   }
 
   get activeProfile() {
