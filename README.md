@@ -1,0 +1,60 @@
+# term-wrapper
+
+위아래 줄을 숨기고 색, 글꼴, 배경을 바꿀 수 있는 Windows 터미널입니다. Electron, xterm.js, node-pty(ConPTY)로 만들었습니다.
+
+## 실행
+
+```
+npm install
+bin\tw.cmd
+bin\tw.cmd --profile claude
+```
+
+`bin` 폴더를 `PATH`에 넣으면 어디서든 `tw`로 현재 폴더에서 열립니다.
+
+| 옵션 | 내용 |
+| --- | --- |
+| `--profile`, `-p` | 실행할 프로필 이름 |
+| `--cwd` | 시작 폴더 |
+| `--config` | 다른 설정 파일로 별도 프로세스 실행 |
+
+## 설정
+
+첫 실행 때 `%USERPROFILE%\.term-wrapper\config.json`이 생깁니다. 저장하면 열린 창에 바로 반영됩니다. 잘못된 값은 창 오른쪽 아래에 표시되고 기본값이 쓰입니다.
+
+`appearance`는 전체 프로필에 적용되고, `profiles.<이름>.appearance`에 쓴 값이 우선합니다.
+
+| 키 | 내용 |
+| --- | --- |
+| `hideTop`, `hideBottom` | 위/아래에서 숨길 줄 수 |
+| `revealCursor` | 커서가 숨긴 줄에 들어가면 그 줄이 보이게 화면을 밀어 줌 |
+| `titleBar` | 제목 표시줄 표시. 숨기면 창 맨 위 여백을 끌어서 창을 옮김 |
+| `padding` | 안쪽 여백(px) |
+| `opacity` | 창 전체 투명도(0.2~1) |
+| `backgroundImage`, `backgroundImageOpacity` | 배경 이미지 경로와 진하기 |
+| `fontFamily`, `fontSize`, `lineHeight` | 글꼴 |
+| `cursorStyle`, `cursorBlink` | 커서 모양(`bar`, `block`, `underline`)과 깜빡임 |
+| `scrollback` | 스크롤로 되돌려 볼 줄 수 |
+| `colorScheme` | `colorSchemes`에 있는 색상표 이름 |
+
+`command`, `cwd`, `backgroundImage`에는 `%USERPROFILE%` 같은 환경 변수를 쓸 수 있습니다.
+
+## 단축키
+
+`keys`에서 바꿉니다. 글자와 숫자가 아닌 키는 `Comma`, `F11`, `ArrowUp`처럼 [KeyboardEvent.code](https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values) 이름을 씁니다.
+
+| 기본값 | 동작 |
+| --- | --- |
+| `Ctrl+Shift+H` | 줄 숨김 켜기/끄기 |
+| `Ctrl+Shift+B` | 제목 표시줄 켜기/끄기 |
+| `Ctrl+Shift+N` | 같은 프로필로 새 창 |
+| `Ctrl+,` | 설정 파일 열기 |
+| `Ctrl+Shift+C`, 선택 후 `Ctrl+C` | 복사 |
+| `Ctrl+V` | 붙여넣기 |
+
+## 코드 구조
+
+- `src/config` 설정 파일 읽기, 검사, 프로필 합치기
+- `src/main` 창, ConPTY 프로세스, IPC
+- `src/renderer` 터미널 화면, 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
+- `test` `npm test`로 실행

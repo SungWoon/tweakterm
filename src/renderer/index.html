@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; img-src file: data:; font-src file:">
+  <title>term-wrapper</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="index.js"></script>
+</head>
+<body>
+  <div id="background"></div>
+  <header id="titlebar">
+    <span id="title"></span>
+    <button id="minimize" aria-label="Minimize" tabindex="-1">&#xE921;</button>
+    <button id="maximize" aria-label="Maximize" tabindex="-1">&#xE922;</button>
+    <button id="close" aria-label="Close" tabindex="-1">&#xE8BB;</button>
+  </header>
+  <main id="stage">
+    <div id="clip"><div id="slider"></div></div>
+  </main>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

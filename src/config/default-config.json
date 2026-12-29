@@ -1,0 +1,83 @@
+{
+  "defaultProfile": "pwsh",
+  "appearance": {
+    "hideTop": 0,
+    "hideBottom": 0,
+    "revealCursor": true,
+    "titleBar": true,
+    "padding": 8,
+    "opacity": 1,
+    "backgroundImage": "",
+    "backgroundImageOpacity": 0.25,
+    "fontFamily": "Cascadia Mono, D2Coding, Consolas, Malgun Gothic, monospace",
+    "fontSize": 14,
+    "lineHeight": 1.1,
+    "cursorStyle": "bar",
+    "cursorBlink": true,
+    "scrollback": 10000,
+    "colorScheme": "midnight"
+  },
+  "profiles": {
+    "pwsh": { "command": "pwsh.exe", "args": ["-NoLogo"] },
+    "cmd": { "command": "cmd.exe" },
+    "wsl": { "command": "wsl.exe" },
+    "claude": {
+      "command": "claude.exe",
+      "appearance": { "hideBottom": 2 }
+    }
+  },
+  "keys": {
+    "toggleHide": "Ctrl+Shift+H",
+    "toggleTitleBar": "Ctrl+Shift+B",
+    "newWindow": "Ctrl+Shift+N",
+    "openConfig": "Ctrl+Comma",
+    "copy": "Ctrl+Shift+C",
+    "paste": "Ctrl+V"
+  },
+  "colorSchemes": {
+    "midnight": {
+      "background": "#11131a",
+      "foreground": "#d5d9e5",
+      "cursor": "#8ab4ff",
+      "selectionBackground": "#33415e",
+      "black": "#1d202b",
+      "red": "#f07178",
+      "green": "#a5d67b",
+      "yellow": "#f2c879",
+      "blue": "#7aa8ff",
+      "magenta": "#c99bf5",
+      "cyan": "#74d2d8",
+      "white": "#c5cad8",
+      "brightBlack": "#646b80",
+      "brightRed": "#ff8f95",
+      "brightGreen": "#bfe89a",
+      "brightYellow": "#ffdc9a",
+      "brightBlue": "#a0c2ff",
+      "brightMagenta": "#dcb8ff",
+      "brightCyan": "#98e6eb",
+      "brightWhite": "#f4f6fb"
+    },
+    "paper": {
+      "background": "#f7f4ec",
+      "foreground": "#35332e",
+      "cursor": "#a2542b",
+      "selectionBackground": "#dcd3bd",
+      "black": "#35332e",
+      "red": "#b3362f",
+      "green": "#4d7a26",
+      "yellow": "#946800",
+      "blue": "#2b62a8",
+      "magenta": "#8a4596",
+      "cyan": "#1c7a7d",
+      "white": "#77736a",
+      "brightBlack": "#6a665d",
+      "brightRed": "#cc4b43",
+      "brightGreen": "#5f9133",
+      "brightYellow": "#a87a0c",
+      "brightBlue": "#3f79c4",
+      "brightMagenta": "#a35ab0",
+      "brightCyan": "#2a9194",
+      "brightWhite": "#4b4842"
+    }
+  }
+}

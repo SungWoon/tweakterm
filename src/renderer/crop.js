@@ -1,0 +1,11 @@
+export function measureRows(availableHeight, cellHeight, { hideTop, hideBottom }) {
+  const visible = Math.max(1, Math.floor(availableHeight / cellHeight + 0.01));
+  return { visible, total: visible + hideTop + hideBottom };
+}
+
+export function firstVisibleRow({ hideTop, visible, cursorRow = null, atOldest = false }) {
+  if (atOldest) return 0;
+  if (cursorRow === null) return hideTop;
+  if (cursorRow < hideTop) return cursorRow;
+  return Math.max(hideTop, cursorRow - visible + 1);
+}
