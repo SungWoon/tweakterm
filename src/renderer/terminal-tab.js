@@ -59,6 +59,19 @@ export class TerminalTab {
     this.#customTitle = name.trim();
   }
 
+  get grid() {
+    return this.#cropView.grid;
+  }
+
+  // Window size that shows the given number of columns and rows in this tab.
+  windowSizeFor(grid) {
+    const { width, height } = this.#cropView.sizeOf(grid);
+    return {
+      width: width + innerWidth - this.#element.clientWidth,
+      height: height + innerHeight - this.#element.clientHeight,
+    };
+  }
+
   start() {
     this.#updateCrop();
     this.term.onData((data) => {

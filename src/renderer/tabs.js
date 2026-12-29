@@ -3,14 +3,16 @@ import { indexAfterClose, moveItem, neighborIndex } from './tab-order.js';
 export class Tabs {
   #items = [];
   #create;
+  #beforeStart;
   #onChange;
   #onReorder;
   #onEmpty;
 
   active = null;
 
-  constructor({ create, onChange, onReorder, onEmpty }) {
+  constructor({ create, beforeStart, onChange, onReorder, onEmpty }) {
     this.#create = create;
+    this.#beforeStart = beforeStart;
     this.#onChange = onChange;
     this.#onReorder = onReorder;
     this.#onEmpty = onEmpty;
@@ -28,6 +30,7 @@ export class Tabs {
     const tab = await this.#create(profile);
     this.#items.push(tab);
     this.activate(tab);
+    await this.#beforeStart(tab);
     tab.start();
   }
 

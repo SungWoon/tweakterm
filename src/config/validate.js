@@ -1,4 +1,4 @@
-import { APPEARANCE_SCHEMA, matchesSchema } from './appearance-schema.js';
+import { APPEARANCE_SCHEMA, matchesSchema, WINDOW_SCHEMA } from './schema.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => typeof v === 'string';
@@ -20,9 +20,12 @@ function pick(source, path, errors, ruleFor) {
   return valid;
 }
 
-export const pickAppearance = (source, path, errors) =>
-  pick(source, path, errors, (key) =>
-    Object.hasOwn(APPEARANCE_SCHEMA, key) && ((value) => matchesSchema(APPEARANCE_SCHEMA[key], value)));
+const schemaPicker = (schema) => (source, path, errors) =>
+  pick(source, path, errors, (key) => Object.hasOwn(schema, key) && ((value) => matchesSchema(schema[key], value)));
+
+export const pickAppearance = schemaPicker(APPEARANCE_SCHEMA);
+
+export const pickWindow = schemaPicker(WINDOW_SCHEMA);
 
 export const pickColors = (source, path, errors) => pick(source, path, errors, () => color);
 

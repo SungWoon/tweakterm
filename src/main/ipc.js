@@ -26,6 +26,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
     windowsBuild: Number(os.release().split('.')[2]),
   }));
   ipcMain.handle('tab:open', (event, profile) => windowOf(event.sender).openTab(profile));
+  ipcMain.handle('window:resize', (event, size) => windowOf(event.sender).resize(size));
   ipcMain.handle('config:read', () => config.snapshot);
   ipcMain.handle('config:update', (_event, { path, value }) => config.update(path, value));
   ipcMain.handle('config:pick-image', (event) => pickImage(windowOf(event.sender)));
@@ -41,6 +42,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
   on('pty:resize', (appWindow, { id, cols, rows }) => appWindow.ptyOf(id)?.resize(cols, rows));
   on('pty:ack', (appWindow, { id, length }) => appWindow.ptyOf(id)?.acknowledge(length));
 
+  on('window:show', (appWindow) => appWindow.window.show());
   on('window:minimize', (appWindow) => appWindow.window.minimize());
   on('window:maximize', (appWindow) => appWindow.toggleMaximize());
   on('window:close', (appWindow) => appWindow.close());

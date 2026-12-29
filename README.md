@@ -30,6 +30,8 @@ bin\tw.cmd --profile claude
 
 `appearance`는 전체 프로필에 적용되고, `profiles.<이름>.appearance`에 쓴 값이 우선합니다.
 
+`window`의 `cols`, `rows`는 창 크기입니다. 글자 수와 줄 수로 적고, 숨긴 줄은 세지 않습니다. 새 창은 이 크기로 열리고, 값을 바꾸면 열린 창도 그 크기로 바뀝니다.
+
 | 키 | 내용 |
 | --- | --- |
 | `hideTop`, `hideBottom` | 위/아래에서 숨길 줄 수 |
@@ -70,4 +72,5 @@ bin\tw.cmd --profile claude
 - `src/renderer/settings` 설정 화면
 - `src/main` 창, ConPTY 프로세스, IPC
 - `src/renderer` 탭(`tabs.js`, `tab-strip.js`), 터미널 화면(`terminal-tab.js`), 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
+- `assets/icon.ico` 아이콘. `python scripts/make-icon.py`로 다시 만듦
 - `test` `npm test`로 실행

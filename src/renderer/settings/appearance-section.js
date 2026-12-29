@@ -1,9 +1,11 @@
-import { APPEARANCE_SCHEMA } from '../../config/appearance-schema.js';
+import { APPEARANCE_SCHEMA, WINDOW_SCHEMA } from '../../config/schema.js';
 import { button, h, selectBox } from './dom.js';
 import { createControl } from './fields.js';
-import { appearanceEntry, overrides, profilesOf, schemeNames } from './model.js';
+import { appearanceEntry, overrides, profilesOf, schemeNames, windowEntry } from './model.js';
 
 const SHARED = '';
+
+const WINDOW_LABELS = { cols: '가로(글자 수)', rows: '세로(줄 수, 숨긴 줄 제외)' };
 
 const GROUPS = {
   '줄 숨김': {
@@ -60,9 +62,31 @@ export class AppearanceSection {
       rows.push(...built);
       return h('fieldset', {}, h('legend', { textContent: title }), ...built.map((row) => row.element));
     });
+    const sizeRows = Object.entries(WINDOW_LABELS).map(([key, label]) => this.#sizeRow(key, label));
+    rows.push(...sizeRows);
+    const windowSize = h('fieldset', {},
+      h('legend', { textContent: '창 크기 (모든 프로필)' }),
+      ...sizeRows.map((row) => row.element),
+      button('지금 창 크기로 저장', () => this.#context.save(['window'], this.#context.currentGrid())));
     return {
-      element: h('div', {}, h('label', { className: 'row' }, h('span', { textContent: '적용 대상' }), scope), ...groups),
+      element: h('div', {},
+        h('label', { className: 'row' }, h('span', { textContent: '적용 대상' }), scope), ...groups, windowSize),
       sync: (next) => rows.forEach((row) => row.sync(next)),
+    };
+  }
+
+  #sizeRow(key, label) {
+    const save = (value) => this.#context.save(['window', key], value);
+    const control = createControl(WINDOW_SCHEMA[key], save);
+    const reset = button('↺', () => save(undefined), { className: 'reset', title: '기본값으로 되돌리기' });
+    return {
+      element: h('div', { className: 'field' },
+        h('label', { className: 'row' }, h('span', { textContent: label }), control.element), reset),
+      sync: (next) => {
+        const { value, canReset } = windowEntry(next, key);
+        control.set(value);
+        reset.style.visibility = canReset ? 'visible' : 'hidden';
+      },
     };
   }
 

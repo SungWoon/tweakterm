@@ -1,4 +1,4 @@
-import { isObject, pickAppearance, pickColors, pickKeys, pickLaunch } from './validate.js';
+import { isObject, pickAppearance, pickColors, pickKeys, pickLaunch, pickWindow } from './validate.js';
 
 const own = (object, key) => (isObject(object) && Object.hasOwn(object, key) ? object[key] : undefined);
 
@@ -46,6 +46,7 @@ export function resolveSettings(defaults, user, requestedProfile, env = process.
       cwd: expandEnv(launch.cwd ?? '', env),
       env: launch.env ?? {},
     },
+    window: { ...defaults.window, ...pickWindow(user.window, 'window', errors) },
     appearance,
     colors: {
       ...fallbackColors,

@@ -48,6 +48,16 @@ export class CropView {
     this.layout();
   }
 
+  get grid() {
+    return { cols: this.#term.cols, rows: this.#visible };
+  }
+
+  // Pane size that fits the given number of visible columns and rows.
+  sizeOf({ cols, rows }) {
+    const { width, height } = this.#cellSize();
+    return { width: cols * width, height: rows * height };
+  }
+
   layout() {
     const { width, height } = this.#cellSize();
     if (!width || !height || !this.#stage.clientHeight) return;

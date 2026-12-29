@@ -35,3 +35,9 @@ test('environment variables are expanded', () => {
   assert.equal(launch.command, 'C:\\me\\a.exe');
   assert.equal(launch.cwd, '%MISSING%');
 });
+
+test('window size falls back per value', () => {
+  const { window, errors } = resolve({ window: { cols: 100, rows: 1 } });
+  assert.deepEqual(window, { cols: 100, rows: defaults.window.rows });
+  assert.equal(errors.length, 1);
+});

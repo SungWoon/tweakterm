@@ -19,6 +19,8 @@ const tabs = new Tabs({
     showToast(opened.settings.errors.join('\n'));
     return new TerminalTab(opened, { container: byId('stage'), windowsBuild, onKey: handleKey, onTitle: renderTabs });
   },
+  // The shell of the first tab should start with the final window size.
+  beforeStart: (tab) => (tabs.items.length === 1 ? fitWindow(tab) : undefined),
   onChange() {
     host.tabs.activate(tabs.active.id);
     applyActiveSettings();
@@ -43,9 +45,14 @@ const tabStrip = new TabStrip(byId('tabs'), {
 const settingsPanel = new SettingsPanel(byId('settings'), {
   host,
   activeProfile: () => tabs.active.settings.profile,
+  currentGrid: () => tabs.active.grid,
   onClose: () => tabs.active?.term.focus(),
   onError: showToast,
 });
+
+async function fitWindow(tab) {
+  await host.window.resize(tab.windowSizeFor(tab.settings.window));
+}
 
 function closeTab(tab) {
   host.tabs.close(tab.id);
@@ -107,10 +114,12 @@ host.tabs.onAdd((profile) => tabs.open(profile));
 host.tabs.onSettings(({ id, settings }) => {
   const tab = tabs.find(id);
   if (!tab) return;
+  const { cols, rows } = tab.settings.window;
   tab.applySettings(settings);
   if (tab !== tabs.active) return;
   titleBarOverride = null;
   applyActiveSettings();
+  if (settings.window.cols !== cols || settings.window.rows !== rows) fitWindow(tab);
   showToast(settings.errors.join('\n'));
 });
 host.pty.onData(({ id, data }) => tabs.find(id)?.receive(data));
@@ -142,3 +151,4 @@ byId('settings').addEventListener('keydown', (event) => {
 });
 
 await tabs.open(initialProfile);
+host.window.show();

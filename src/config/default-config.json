@@ -1,5 +1,6 @@
 {
   "defaultProfile": "pwsh",
+  "window": { "cols": 120, "rows": 34 },
   "appearance": {
     "hideTop": 0,
     "hideBottom": 0,

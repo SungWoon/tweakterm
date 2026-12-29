@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('host', {
     write: send('clipboard:write'),
   },
   window: {
+    resize: (size) => ipcRenderer.invoke('window:resize', size),
+    show: send('window:show'),
     minimize: send('window:minimize'),
     maximize: send('window:maximize'),
     close: send('window:close'),

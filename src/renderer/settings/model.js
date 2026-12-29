@@ -34,6 +34,11 @@ export function appearanceEntry(config, profile, key) {
   };
 }
 
+export const windowEntry = ({ defaults, user }, key) => {
+  const value = own(user.window, key) ?? defaults.window[key];
+  return { path: ['window', key], value, canReset: value !== defaults.window[key] };
+};
+
 export const overrides = (config, profile, key) =>
   own(own(profilesOf(config), profile)?.appearance, key) !== undefined;
 

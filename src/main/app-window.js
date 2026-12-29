@@ -1,8 +1,12 @@
 import path from 'node:path';
-import { BrowserWindow, Menu } from 'electron';
+import { app, BrowserWindow, Menu, screen } from 'electron';
 import { PtyProcess } from './pty.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
+const APP_ROOT = path.join(ROOT, '..');
+const ICON = path.join(APP_ROOT, 'assets', 'icon.ico');
+const APP_ID = 'term-wrapper';
+const SHOW_TIMEOUT_MS = 5000;
 
 export class AppWindow {
   #config;
@@ -23,13 +27,24 @@ export class AppWindow {
       frame: false,
       show: false,
       title: name,
+      icon: ICON,
       backgroundColor: colors.background,
       opacity: appearance.opacity,
       webPreferences: { preload: path.join(ROOT, 'main', 'preload.cjs') },
     });
     this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     this.window.webContents.on('will-navigate', (event) => event.preventDefault());
-    this.window.once('ready-to-show', () => this.window.show());
+    // Pinning the window to the taskbar must start this app, not a bare electron.exe.
+    this.window.setAppDetails({
+      appId: APP_ID,
+      appIconPath: ICON,
+      relaunchCommand: `"${process.execPath}" "${APP_ROOT}" --cwd "${app.getPath('home')}"`,
+      relaunchDisplayName: APP_ID,
+    });
+    // The page shows the window once it has the configured size; this covers a page that failed to load.
+    const showTimer = setTimeout(() => this.window.show(), SHOW_TIMEOUT_MS);
+    this.window.once('show', () => clearTimeout(showTimer));
+    this.window.once('closed', () => clearTimeout(showTimer));
     this.window.on('closed', () => this.#tabs.forEach((tab) => tab.pty?.kill()));
     this.window.loadFile(path.join(ROOT, 'renderer', 'index.html'));
   }
@@ -97,6 +112,22 @@ export class AppWindow {
 
   close() {
     if (!this.window.isDestroyed()) this.window.close();
+  }
+
+  resize({ width, height }) {
+    if (this.window.isMaximized() || this.window.isFullScreen()) return;
+    const { workArea } = screen.getDisplayMatching(this.window.getBounds());
+    // One spare pixel keeps the last row when the size is rounded to device pixels.
+    const size = {
+      width: Math.min(Math.ceil(width) + 1, workArea.width),
+      height: Math.min(Math.ceil(height) + 1, workArea.height),
+    };
+    const { x, y } = this.window.getBounds();
+    this.window.setBounds({
+      ...size,
+      x: Math.max(workArea.x, Math.min(x, workArea.x + workArea.width - size.width)),
+      y: Math.max(workArea.y, Math.min(y, workArea.y + workArea.height - size.height)),
+    });
   }
 
   toggleMaximize() {

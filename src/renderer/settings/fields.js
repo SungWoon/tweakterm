@@ -1,4 +1,4 @@
-import { matchesSchema } from '../../config/appearance-schema.js';
+import { matchesSchema } from '../../config/schema.js';
 import { h } from './dom.js';
 
 const WRITE_DELAY_MS = 120;
@@ -27,7 +27,8 @@ function numberBox(schema, save) {
   const { min, max, step } = schema;
   const input = h('input', { type: 'number', min, max, step });
   const write = debounce(save);
-  input.oninput = () => {
+  // Typing 120 passes through 1 and 12, so sizes are only applied once the edit is finished.
+  input[schema.applyWhenDone ? 'onchange' : 'oninput'] = () => {
     const valid = input.value !== '' && matchesSchema(schema, input.valueAsNumber);
     input.classList.toggle('invalid', !valid);
     if (valid) write(input.valueAsNumber);

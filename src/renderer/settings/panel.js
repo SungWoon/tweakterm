@@ -16,7 +16,7 @@ export class SettingsPanel {
   #view = null;
   #structure = null;
 
-  constructor(element, { host, activeProfile, onClose, onError }) {
+  constructor(element, { host, activeProfile, currentGrid, onClose, onError }) {
     this.#element = element;
     this.#host = host;
     this.#activeProfile = activeProfile;
@@ -28,6 +28,7 @@ export class SettingsPanel {
       rebuild: () => this.#rebuild(),
       pickImage: () => host.config.pickImage(),
       activeProfile,
+      currentGrid,
     };
     this.#sections = [AppearanceSection, ColorsSection, ProfilesSection, KeysSection].map((Section) => new Section(context));
     [this.#current] = this.#sections;
