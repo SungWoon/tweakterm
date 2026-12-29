@@ -33,7 +33,7 @@ bin\tw.cmd --profile claude
 | 키 | 내용 |
 | --- | --- |
 | `hideTop`, `hideBottom` | 위/아래에서 숨길 줄 수 |
-| `revealCursor` | 커서가 숨긴 줄에 들어가면 그 줄이 보이게 화면을 밀어 줌 |
+| `revealCursor` | 커서가 있는 줄은 숨기지 않음. 아래쪽은 커서 바로 밑까지만 숨기고, 위쪽은 커서가 숨길 줄 안에 있는 동안 그 줄부터 보임 |
 | `titleBar` | 제목 표시줄 표시. 숨기면 창 맨 위 여백을 끌어서 창을 옮김 |
 | `padding` | 안쪽 여백(px) |
 | `opacity` | 창 전체 투명도(0.2~1) |
