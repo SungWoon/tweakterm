@@ -1,5 +1,5 @@
 import { createKeymap } from './keys.js';
-import { renderTabStrip } from './tab-strip.js';
+import { TabStrip } from './tab-strip.js';
 import { Tabs } from './tabs.js';
 import { TerminalTab } from './terminal-tab.js';
 import { applyPageTheme } from './theme.js';
@@ -23,7 +23,14 @@ const tabs = new Tabs({
     applyActiveSettings();
     renderTabs();
   },
+  onReorder: renderTabs,
   onEmpty: () => host.window.close(),
+});
+
+const tabStrip = new TabStrip(byId('tabs'), {
+  onSelect: (tab) => tabs.activate(tab),
+  onClose: closeTab,
+  onMove: (tab, index) => tabs.move(tab, index),
 });
 
 function closeTab(tab) {
@@ -36,6 +43,8 @@ const actions = {
   closeTab: () => closeTab(tabs.active),
   nextTab: () => tabs.step(1),
   previousTab: () => tabs.step(-1),
+  moveTabLeft: () => tabs.moveActive(-1),
+  moveTabRight: () => tabs.moveActive(1),
   toggleHide: () => tabs.active.toggleHide(),
   toggleTitleBar() {
     titleBarOverride = !titleBarShown();
@@ -62,7 +71,7 @@ function applyActiveSettings() {
 
 function renderTabs() {
   document.title = tabs.active?.title ?? initialProfile;
-  renderTabStrip(byId('tabs'), tabs, { onSelect: (tab) => tabs.activate(tab), onClose: closeTab });
+  tabStrip.render(tabs);
 }
 
 function handleKey(event) {
@@ -93,6 +102,8 @@ host.pty.onExit(({ id, failure }) => {
   else closeTab(tab);
 });
 
+// Keeps the keyboard focus in the terminal while the title bar is clicked.
+byId('titlebar').addEventListener('mousedown', (event) => event.preventDefault());
 byId('new-tab').addEventListener('click', () => actions.newTab());
 byId('tab-menu').addEventListener('click', () => host.tabs.popupMenu());
 byId('minimize').addEventListener('click', () => host.window.minimize());

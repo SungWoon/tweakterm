@@ -1,16 +1,18 @@
-import { indexAfterClose, neighborIndex } from './tab-order.js';
+import { indexAfterClose, moveItem, neighborIndex } from './tab-order.js';
 
 export class Tabs {
   #items = [];
   #create;
   #onChange;
+  #onReorder;
   #onEmpty;
 
   active = null;
 
-  constructor({ create, onChange, onEmpty }) {
+  constructor({ create, onChange, onReorder, onEmpty }) {
     this.#create = create;
     this.#onChange = onChange;
+    this.#onReorder = onReorder;
     this.#onEmpty = onEmpty;
   }
 
@@ -40,6 +42,17 @@ export class Tabs {
 
   step(direction) {
     this.activate(this.#items[neighborIndex(this.#items.indexOf(this.active), direction, this.#items.length)]);
+  }
+
+  move(tab, index) {
+    const moved = moveItem(this.#items, tab, index);
+    if (moved.every((item, i) => item === this.#items[i])) return;
+    this.#items = moved;
+    this.#onReorder();
+  }
+
+  moveActive(direction) {
+    this.move(this.active, Math.max(0, this.#items.indexOf(this.active) + direction));
   }
 
   close(tab) {

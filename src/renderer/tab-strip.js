@@ -1,36 +1,87 @@
+import { dropIndex } from './tab-order.js';
+
+const LEFT_BUTTON = 0;
 const MIDDLE_BUTTON = 1;
+const DRAG_THRESHOLD_PX = 5;
 
-function createTabElement(tab, { selected, onSelect, onClose }) {
-  const element = document.createElement('div');
-  element.className = 'tab';
-  element.role = 'tab';
-  element.ariaSelected = String(selected);
-  element.title = tab.title;
+export class TabStrip {
+  #container;
+  #handlers;
+  #elements = new Map();
+  #drag = null;
 
-  const title = document.createElement('span');
-  title.className = 'tab-title';
-  title.textContent = tab.title;
+  constructor(container, { onSelect, onClose, onMove }) {
+    this.#container = container;
+    this.#handlers = { onSelect, onClose, onMove };
+    container.addEventListener('pointermove', (event) => this.#dragTo(event));
+    container.addEventListener('pointerup', () => this.#endDrag());
+    container.addEventListener('pointercancel', () => this.#endDrag());
+  }
 
-  const close = document.createElement('button');
-  close.className = 'tab-close';
-  close.ariaLabel = 'Close tab';
-  close.tabIndex = -1;
-  close.textContent = '\uE8BB';
-  close.addEventListener('click', (event) => {
-    event.stopPropagation();
-    onClose(tab);
-  });
+  render({ items, active }) {
+    for (const [tab, element] of this.#elements) {
+      if (items.includes(tab)) continue;
+      element.remove();
+      this.#elements.delete(tab);
+    }
+    items.forEach((tab, index) => {
+      if (!this.#elements.has(tab)) this.#elements.set(tab, this.#createElement(tab));
+      const element = this.#elements.get(tab);
+      element.ariaSelected = String(tab === active);
+      element.title = tab.title;
+      element.firstChild.textContent = tab.title;
+      const current = this.#container.children[index];
+      if (current !== element) this.#container.insertBefore(element, current ?? null);
+    });
+  }
 
-  element.addEventListener('click', () => onSelect(tab));
-  element.addEventListener('auxclick', (event) => {
-    if (event.button === MIDDLE_BUTTON) onClose(tab);
-  });
-  element.append(title, close);
-  return element;
-}
+  #createElement(tab) {
+    const element = document.createElement('div');
+    element.className = 'tab';
+    element.role = 'tab';
 
-export function renderTabStrip(container, { items, active }, handlers) {
-  container.replaceChildren(
-    ...items.map((tab) => createTabElement(tab, { selected: tab === active, ...handlers })),
-  );
+    const title = document.createElement('span');
+    title.className = 'tab-title';
+
+    const close = document.createElement('button');
+    close.className = 'tab-close';
+    close.ariaLabel = 'Close tab';
+    close.tabIndex = -1;
+    close.textContent = '\uE8BB';
+    close.addEventListener('pointerdown', (event) => event.stopPropagation());
+    close.addEventListener('click', () => this.#handlers.onClose(tab));
+
+    element.addEventListener('pointerdown', (event) => {
+      if (event.button !== LEFT_BUTTON) return;
+      this.#handlers.onSelect(tab);
+      this.#drag = { tab, startX: event.clientX, moving: false };
+    });
+    element.addEventListener('auxclick', (event) => {
+      if (event.button === MIDDLE_BUTTON) this.#handlers.onClose(tab);
+    });
+    element.append(title, close);
+    return element;
+  }
+
+  #dragTo({ pointerId, clientX }) {
+    if (!this.#drag) return;
+    const { tab, startX } = this.#drag;
+    if (!this.#drag.moving) {
+      if (Math.abs(clientX - startX) < DRAG_THRESHOLD_PX) return;
+      this.#drag.moving = true;
+      // The container keeps the capture because reordering re-inserts the tab element itself.
+      this.#container.setPointerCapture(pointerId);
+      this.#elements.get(tab)?.classList.add('dragging');
+    }
+    const centers = [...this.#container.children]
+      .filter((element) => element !== this.#elements.get(tab))
+      .map((element) => element.getBoundingClientRect())
+      .map(({ left, width }) => left + width / 2);
+    this.#handlers.onMove(tab, dropIndex(centers, clientX));
+  }
+
+  #endDrag() {
+    this.#elements.get(this.#drag?.tab)?.classList.remove('dragging');
+    this.#drag = null;
+  }
 }
