@@ -5,6 +5,8 @@ import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
 const SHOW_TIMEOUT_MS = 5000;
+// Longer than the minimize animation of Windows.
+const MINIMIZE_ANIMATION_MS = 400;
 
 export class AppWindow {
   #config;
@@ -47,6 +49,7 @@ export class AppWindow {
     const showTimer = setTimeout(() => this.window.show(), SHOW_TIMEOUT_MS);
     this.window.once('show', () => clearTimeout(showTimer));
     this.window.once('closed', () => clearTimeout(showTimer));
+    this.window.on('restore', () => this.#applyOpacity());
     this.window.on('focus', () => this.window.flashFrame(false));
     this.window.on('closed', () => this.#tabs.forEach((tab) => tab.pty?.kill()));
     this.window.loadFile(path.join(pageRoot, 'renderer', 'index.html'));
@@ -76,6 +79,13 @@ export class AppWindow {
   activateTab(id) {
     this.#activeId = id;
     this.#applyWindowStyle();
+  }
+
+  // Turns the window invisible first, because the minimize animation cannot be switched off.
+  minimize() {
+    this.window.setOpacity(0);
+    this.window.minimize();
+    setTimeout(() => this.#applyOpacity(), MINIMIZE_ANIMATION_MS);
   }
 
   // Electron's Notification is avoided: it adds an "Electron" shortcut with this app's ID to the
@@ -159,8 +169,13 @@ export class AppWindow {
   #applyWindowStyle() {
     const settings = this.#tabs.get(this.#activeId)?.settings;
     if (!settings) return;
-    this.window.setOpacity(settings.appearance.opacity);
+    this.#applyOpacity();
     this.window.setBackgroundColor(settings.colors.background);
+  }
+
+  #applyOpacity() {
+    const settings = this.#tabs.get(this.#activeId)?.settings;
+    if (!this.window.isDestroyed()) this.window.setOpacity(settings?.appearance.opacity ?? 1);
   }
 
   #send(channel, payload) {

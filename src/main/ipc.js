@@ -60,7 +60,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
   onOpen('links:open-file', openFile);
 
   on('window:show', (appWindow) => appWindow.window.show());
-  on('window:minimize', (appWindow) => appWindow.window.minimize());
+  on('window:minimize', (appWindow) => appWindow.minimize());
   on('window:maximize', (appWindow) => appWindow.toggleMaximize());
   on('window:close', (appWindow) => appWindow.close());
   on('window:new', ({ activeProfile, cwd }) => openWindow({ tabs: [{ profile: activeProfile, cwd }], active: 0 }));
