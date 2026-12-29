@@ -70,6 +70,8 @@ export class TerminalTab {
   }
 
   hide() {
+    // The keyup of a tab shortcut goes to the next tab; without it xterm ignores the next IME text.
+    this.term.textarea.dispatchEvent(new KeyboardEvent('keyup'));
     this.#releaseWebgl();
     this.#element.hidden = true;
   }
