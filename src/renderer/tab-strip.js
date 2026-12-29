@@ -10,9 +10,9 @@ export class TabStrip {
   #elements = new Map();
   #drag = null;
 
-  constructor(container, { onSelect, onClose, onMove }) {
+  constructor(container, { onSelect, onClose, onMove, onRename }) {
     this.#container = container;
-    this.#handlers = { onSelect, onClose, onMove };
+    this.#handlers = { onSelect, onClose, onMove, onRename };
     container.addEventListener('pointermove', (event) => this.#dragTo(event));
     container.addEventListener('pointerup', () => this.#endDrag());
     container.addEventListener('pointercancel', () => this.#endDrag());
@@ -33,6 +33,33 @@ export class TabStrip {
       const current = this.#container.children[index];
       if (current !== element) this.#container.insertBefore(element, current ?? null);
     });
+  }
+
+  editTitle(tab) {
+    const title = this.#elements.get(tab)?.querySelector('.tab-title');
+    if (!title || title.hidden) return;
+    const input = document.createElement('input');
+    input.className = 'tab-name';
+    input.value = tab.title;
+    input.spellcheck = false;
+
+    const finish = (name) => {
+      if (title.hidden === false) return;
+      title.hidden = false;
+      input.remove();
+      this.#handlers.onRename(tab, name);
+    };
+    input.addEventListener('pointerdown', (event) => event.stopPropagation());
+    input.addEventListener('blur', () => finish(input.value === tab.title ? null : input.value));
+    input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') input.blur();
+      if (event.key === 'Escape') finish(null);
+    });
+    title.hidden = true;
+    title.after(input);
+    input.focus();
+    input.select();
   }
 
   #createElement(tab) {
@@ -56,6 +83,7 @@ export class TabStrip {
       this.#handlers.onSelect(tab);
       this.#drag = { tab, startX: event.clientX, moving: false };
     });
+    title.addEventListener('dblclick', () => this.editTitle(tab));
     element.addEventListener('auxclick', (event) => {
       if (event.button === MIDDLE_BUTTON) this.#handlers.onClose(tab);
     });

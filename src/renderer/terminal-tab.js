@@ -22,11 +22,13 @@ export class TerminalTab {
   #webgl = null;
   #hidingRows = true;
   #exited = false;
+  #programTitle;
+  #customTitle = '';
 
   constructor({ id, settings }, { container, windowsBuild, onKey, onTitle }) {
     this.id = id;
     this.settings = settings;
-    this.title = settings.profile;
+    this.#programTitle = settings.profile;
     this.#element = createElement('pane', container);
     const clip = createElement('clip', this.#element);
     const slider = createElement('slider', clip);
@@ -42,10 +44,19 @@ export class TerminalTab {
     this.term.open(slider);
     this.term.attachCustomKeyEventHandler(onKey);
     this.term.onTitleChange((title) => {
-      this.title = !title || EXECUTABLE_PATH.test(title) ? this.settings.profile : title;
+      this.#programTitle = !title || EXECUTABLE_PATH.test(title) ? this.settings.profile : title;
       onTitle();
     });
     this.#cropView = new CropView(this.term, { stage: this.#element, clip, slider });
+  }
+
+  get title() {
+    return this.#customTitle || this.#programTitle;
+  }
+
+  // An empty name goes back to the title set by the program.
+  rename(name) {
+    this.#customTitle = name.trim();
   }
 
   start() {

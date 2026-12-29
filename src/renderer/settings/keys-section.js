@@ -7,6 +7,7 @@ const LABELS = {
   closeTab: '탭 닫기',
   nextTab: '다음 탭',
   previousTab: '이전 탭',
+  renameTab: '탭 이름 바꾸기',
   moveTabLeft: '탭을 왼쪽으로',
   moveTabRight: '탭을 오른쪽으로',
   toggleHide: '줄 숨김 켜기/끄기',

@@ -31,6 +31,7 @@
     "closeTab": "Ctrl+Shift+W",
     "nextTab": "Ctrl+Tab",
     "previousTab": "Ctrl+Shift+Tab",
+    "renameTab": "Ctrl+Shift+R",
     "moveTabLeft": "Ctrl+Shift+PageUp",
     "moveTabRight": "Ctrl+Shift+PageDown",
     "toggleHide": "Ctrl+Shift+H",

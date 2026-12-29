@@ -33,6 +33,11 @@ const tabStrip = new TabStrip(byId('tabs'), {
   onSelect: (tab) => tabs.activate(tab),
   onClose: closeTab,
   onMove: (tab, index) => tabs.move(tab, index),
+  onRename(tab, name) {
+    if (name !== null) tab.rename(name);
+    renderTabs();
+    tabs.active?.term.focus();
+  },
 });
 
 const settingsPanel = new SettingsPanel(byId('settings'), {
@@ -52,6 +57,10 @@ const actions = {
   closeTab: () => closeTab(tabs.active),
   nextTab: () => tabs.step(1),
   previousTab: () => tabs.step(-1),
+  renameTab() {
+    if (!titleBarShown()) actions.toggleTitleBar();
+    tabStrip.editTitle(tabs.active);
+  },
   moveTabLeft: () => tabs.moveActive(-1),
   moveTabRight: () => tabs.moveActive(1),
   toggleHide: () => tabs.active.toggleHide(),
@@ -113,7 +122,9 @@ host.pty.onExit(({ id, failure }) => {
 });
 
 // Keeps the keyboard focus in the terminal while the title bar is clicked.
-byId('titlebar').addEventListener('mousedown', (event) => event.preventDefault());
+byId('titlebar').addEventListener('mousedown', (event) => {
+  if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+});
 byId('new-tab').addEventListener('click', () => actions.newTab());
 byId('open-settings').addEventListener('click', () => settingsPanel.toggle());
 byId('tab-menu').addEventListener('click', () => host.tabs.popupMenu());
