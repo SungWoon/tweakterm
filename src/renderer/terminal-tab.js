@@ -2,7 +2,7 @@ import { SearchAddon } from '../../node_modules/@xterm/addon-search/lib/addon-se
 import { Unicode11Addon } from '../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs';
 import { WebglAddon } from '../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs';
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
-import { notificationText, TitleActivity } from './attention.js';
+import { isNotification, TitleActivity } from './attention.js';
 import { CropView } from './crop-view.js';
 import { folderAt, installLinks } from './links.js';
 import { plainTitle } from './plain-title.js';
@@ -55,17 +55,16 @@ export class TerminalTab {
     this.#search.onDidChangeResults(onSearchResults);
     this.term.attachCustomKeyEventHandler(onKey);
     const activity = new TitleActivity();
-    const attend = (message) => onAttention(this, message);
-    this.term.onBell(() => attend('벨이 울렸습니다'));
+    this.term.onBell(() => onAttention(this));
     this.term.parser.registerOscHandler(9, (data) => {
-      const text = notificationText(data);
-      if (text) attend(text);
-      return text !== null;
+      const notification = isNotification(data);
+      if (notification) onAttention(this);
+      return notification;
     });
     this.term.onTitleChange((title) => {
       this.#programTitle = !title || EXECUTABLE_PATH.test(title) ? this.settings.profile : title;
       onTitle();
-      if (activity.stopped(title)) attend('작업을 끝냈거나 확인을 기다립니다');
+      if (activity.stopped(title)) onAttention(this);
     });
     this.#cropView = new CropView(this.term, { stage: this.#element, clip, slider });
   }

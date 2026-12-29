@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { notificationText, TitleActivity } from '../src/renderer/attention.js';
+import { isNotification, TitleActivity } from '../src/renderer/attention.js';
 
 test('attention is raised once when the busy mark leaves the title', () => {
   const activity = new TitleActivity();
@@ -9,8 +9,8 @@ test('attention is raised once when the busy mark leaves the title', () => {
 });
 
 test('progress reports are not notifications', () => {
-  assert.equal(notificationText('build finished'), 'build finished');
-  assert.equal(notificationText('4;1;50'), null);
-  assert.equal(notificationText('9;C:\\work'), null);
-  assert.equal(notificationText(''), null);
+  assert.equal(isNotification('build finished'), true);
+  assert.equal(isNotification('4;1;50'), false);
+  assert.equal(isNotification('9;C:\\work'), false);
+  assert.equal(isNotification(''), false);
 });

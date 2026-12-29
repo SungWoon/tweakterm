@@ -79,13 +79,13 @@ function saveSession() {
   host.tabs.saveSession({ tabs: tabs.items.map((tab) => tab.saved), active: Math.max(0, tabs.items.indexOf(tabs.active)) });
 }
 
-function raiseAttention(tab, message) {
+function raiseAttention(tab) {
   if (!tab.settings.behavior.notifications) return;
   const watched = tab === tabs.active && document.hasFocus();
   if (watched || tab.needsAttention) return;
   tab.needsAttention = true;
   renderTabs();
-  host.tabs.notify({ id: tab.id, title: tab.title, message });
+  host.window.requestAttention();
 }
 
 async function fitWindow(tab) {
@@ -164,10 +164,6 @@ host.tabs.onSettings(async ({ id, settings }) => {
   applyActiveSettings();
   if (settings.window.cols !== cols || settings.window.rows !== rows) fitWindow(tab);
   showToast(settings.errors.join('\n'));
-});
-host.tabs.onReveal((id) => {
-  const tab = tabs.find(id);
-  if (tab) tabs.activate(tab);
 });
 host.tabs.onIcon(({ id, icon }) => {
   const tab = tabs.find(id);

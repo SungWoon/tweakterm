@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { app, BrowserWindow, Menu, screen } from 'electron';
 import { APP_ID, APP_NAME, ICON, launchArguments } from './identity.js';
-import { notify } from './notifier.js';
 import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
@@ -79,19 +78,10 @@ export class AppWindow {
     this.#applyWindowStyle();
   }
 
-  notify({ id, title, message }) {
+  // Electron's Notification is avoided: it adds an "Electron" shortcut with this app's ID to the
+  // start menu, and the taskbar then shows the default Electron icon.
+  requestAttention() {
     if (!this.window.isFocused()) this.window.flashFrame(true);
-    notify({
-      title,
-      body: message,
-      onClick: () => {
-        if (this.window.isDestroyed()) return;
-        if (this.window.isMinimized()) this.window.restore();
-        this.window.show();
-        this.window.focus();
-        this.#send('tab:reveal', id);
-      },
-    });
   }
 
   async popupProfileMenu() {

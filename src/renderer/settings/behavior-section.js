@@ -5,7 +5,7 @@ import { globalEntry } from './model.js';
 
 const FIELDS = {
   restoreTabs: ['이전 탭 다시 열기', '시작할 때 지난번 탭의 순서, 이름, 프로필, 폴더를 되살립니다. 실행 중이던 프로그램은 새로 시작합니다.'],
-  notifications: ['작업 완료 알림', '보고 있지 않은 탭에서 claude가 답변을 끝내거나 확인을 기다리면 탭에 점을 표시하고 Windows 알림을 띄웁니다.'],
+  notifications: ['작업 완료 알림', '보고 있지 않은 탭에서 claude가 답변을 끝내거나 확인을 기다리면 탭에 점을 표시하고 작업 표시줄 아이콘을 깜빡입니다.'],
 };
 
 export class BehaviorSection {

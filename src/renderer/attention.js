@@ -13,6 +13,4 @@ export class TitleActivity {
 }
 
 // OSC 9 is a notification, except for "9;4;..." progress reports and other numbered ConEmu commands.
-export function notificationText(data) {
-  return /^\d+(;|$)/.test(data) ? null : data.slice(0, 200) || null;
-}
+export const isNotification = (data) => data !== '' && !/^\d+(;|$)/.test(data);

@@ -4,7 +4,7 @@ import { app, Menu } from 'electron';
 import { ConfigStore } from '../config/store.js';
 import { AppWindow } from './app-window.js';
 import { parseCli } from './cli.js';
-import { APP_ID, APP_ROOT } from './identity.js';
+import { APP_ROOT } from './identity.js';
 import { registerIpc } from './ipc.js';
 import { snapshotPage } from './page-snapshot.js';
 import { allPtysExited } from './pty.js';
@@ -51,8 +51,6 @@ function start() {
     openWindow(options.asksForTab ? withRequestedTab(first, requestedTab(options)) : first);
   };
 
-  // Windows only shows notifications of an app ID that has a start menu shortcut.
-  app.setAppUserModelId(APP_ID);
   Menu.setApplicationMenu(null);
   registerIpc({ windowOf: (contents) => windows.get(contents.id), openWindow, config });
   config.on('change', () => windows.forEach((appWindow) => appWindow.reloadSettings()));

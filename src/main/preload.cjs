@@ -19,8 +19,6 @@ contextBridge.exposeInMainWorld('host', {
     close: send('tab:close'),
     activate: send('tab:activate'),
     popupMenu: send('tab:menu'),
-    notify: send('tab:notify'),
-    onReveal: listen('tab:reveal'),
     onAdd: listen('tab:add'),
     onSettings: listen('tab:settings'),
     onIcon: listen('tab:icon'),
@@ -45,6 +43,7 @@ contextBridge.exposeInMainWorld('host', {
   window: {
     resize: (size) => ipcRenderer.invoke('window:resize', size),
     show: send('window:show'),
+    requestAttention: send('window:attention'),
     minimize: send('window:minimize'),
     maximize: send('window:maximize'),
     close: send('window:close'),
