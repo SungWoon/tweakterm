@@ -31,6 +31,8 @@ export class CropView {
       if (cell.height !== height || cell.width !== width) this.layout();
       this.#watchCursor();
     });
+    // Rendering pauses while the window is covered, but output keeps moving the cursor.
+    term.onWriteParsed(() => this.#watchCursor());
     term.buffer.onBufferChange(() => {
       this.#bottom = this.#crop.hideBottom;
       this.layout();
