@@ -26,7 +26,9 @@ export class CropView {
     new ResizeObserver(() => this.layout()).observe(stage);
     term.onScroll(() => this.#slide());
     term.onRender(() => {
-      this.#cellSize();
+      const { height, width } = this.#cell;
+      const cell = this.#cellSize();
+      if (cell.height !== height || cell.width !== width) this.layout();
       this.#watchCursor();
     });
     term.buffer.onBufferChange(() => {
