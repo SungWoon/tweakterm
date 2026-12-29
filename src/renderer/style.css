@@ -44,7 +44,8 @@ body {
 
 .tab {
   display: flex;
-  flex: 0 1 200px;
+  flex: 0 1 auto;
+  width: 180px;
   min-width: 48px;
   align-items: center;
   padding-left: 12px;
