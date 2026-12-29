@@ -1,4 +1,4 @@
-import { bottomBelowCursor, centerOffset, firstVisibleRow, measureRows } from './crop.js';
+import { bottomBelowCursor, cellPixels, centerOffset, firstVisibleRow, measureRows } from './crop.js';
 
 const SETTLE_MS = 150;
 
@@ -11,6 +11,7 @@ export class CropView {
   #revealCursor = true;
   #cursorShown = true;
   #visible = 1;
+  #cell = { width: 0, height: 0 };
   #bottom = 0;
   #revealedRow = null;
   #position = '';
@@ -24,7 +25,10 @@ export class CropView {
     this.#trackCursorVisibility();
     new ResizeObserver(() => this.layout()).observe(stage);
     term.onScroll(() => this.#slide());
-    term.onRender(() => this.#watchCursor());
+    term.onRender(() => {
+      this.#cellSize();
+      this.#watchCursor();
+    });
     term.buffer.onBufferChange(() => {
       this.#bottom = this.#crop.hideBottom;
       this.layout();
@@ -75,6 +79,8 @@ export class CropView {
         this.layout();
         return;
       }
+    } else {
+      this.#revealedRow = null;
     }
     this.#slide();
   }
@@ -82,9 +88,10 @@ export class CropView {
   // Rows and columns rarely fill the pane exactly; split the rest evenly between the sides.
   #center(width, height) {
     const { style } = this.#clip;
+    const { left, top } = this.#stage.getBoundingClientRect();
     style.width = `${width}px`;
-    style.left = `${centerOffset(this.#stage.clientWidth, width, devicePixelRatio)}px`;
-    style.top = `${centerOffset(this.#stage.clientHeight, height, devicePixelRatio)}px`;
+    style.left = `${centerOffset(left, this.#stage.clientWidth, width, devicePixelRatio)}px`;
+    style.top = `${centerOffset(top, this.#stage.clientHeight, height, devicePixelRatio)}px`;
   }
 
   #slide(height = this.#cellSize().height) {
@@ -102,7 +109,21 @@ export class CropView {
   #cellSize() {
     const screen = this.#slider.querySelector('.xterm-screen');
     if (!screen) return { width: 0, height: 0 };
-    return { width: screen.offsetWidth / this.#term.cols, height: screen.offsetHeight / this.#term.rows };
+    const { cols, rows } = this.#term;
+    const canvases = screen.querySelectorAll('canvas');
+    if (!canvases.length) return { width: screen.offsetWidth / cols, height: screen.offsetHeight / rows };
+
+    const width = cellPixels(canvases[0].width, cols);
+    const height = cellPixels(canvases[0].height, rows);
+    if (width && height) {
+      this.#cell = { width: width / devicePixelRatio, height: height / devicePixelRatio };
+      // xterm rounds these to whole CSS pixels, which shifts rows off the pixel grid when scaled.
+      for (const { style } of [screen, ...canvases]) {
+        style.width = `${cols * this.#cell.width}px`;
+        style.height = `${rows * this.#cell.height}px`;
+      }
+    }
+    return this.#cell;
   }
 
   #trackCursorVisibility() {

@@ -3,8 +3,17 @@ export function measureRows(availableHeight, cellHeight, { hideTop, hideBottom }
   return { visible, total: visible + hideTop + hideBottom };
 }
 
-export function centerOffset(available, used, pixelRatio) {
-  return Math.round((Math.max(0, available - used) / 2) * pixelRatio) / pixelRatio;
+// start is the position of the available space in the window; the result ends on a whole device pixel.
+export function centerOffset(start, available, used, pixelRatio) {
+  const centered = start + Math.max(0, available - used) / 2;
+  return Math.round(centered * pixelRatio) / pixelRatio - start;
+}
+
+// Cells are whole device pixels, but the canvas may be off by a pixel after rounding to CSS pixels.
+// Returns null when the canvas still has the size of an earlier grid.
+export function cellPixels(canvasSize, count) {
+  const pixels = Math.round(canvasSize / count);
+  return pixels > 0 && Math.abs(canvasSize - pixels * count) <= 2 ? pixels : null;
 }
 
 export function firstVisibleRow({ hideTop, cursorRow = null, atOldest = false }) {
