@@ -58,6 +58,14 @@ export class CropView {
     return { width: cols * width, height: rows * height };
   }
 
+  // Scrolls when a buffer row is on the screen of the program but hidden by the crop.
+  reveal(line) {
+    const row = line - this.#term.buffer.active.viewportY;
+    const { hideTop } = this.#crop;
+    if (row < hideTop) this.#term.scrollLines(row - hideTop);
+    else if (row >= hideTop + this.#visible) this.#term.scrollLines(row - hideTop - this.#visible + 1);
+  }
+
   layout() {
     const { width, height } = this.#cellSize();
     if (!width || !height || !this.#stage.clientHeight) return;

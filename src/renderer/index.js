@@ -1,5 +1,6 @@
 import { loadFonts } from './fonts.js';
 import { createKeymap } from './keys.js';
+import { SearchBar } from './search-bar.js';
 import { SettingsPanel } from './settings/panel.js';
 import { TabStrip } from './tab-strip.js';
 import { Tabs } from './tabs.js';
@@ -25,11 +26,13 @@ const tabs = new Tabs({
       onKey: handleKey,
       onTitle: renderTabs,
       onAttention: raiseAttention,
+      onSearchResults: (results) => searchBar.showResults(results),
     });
   },
   // The shell of the first tab should start with the final window size.
   beforeStart: (tab) => (tabs.items.length === 1 ? fitWindow(tab) : undefined),
   onChange() {
+    searchBar.close();
     tabs.active.needsAttention = false;
     host.tabs.activate(tabs.active.id);
     applyActiveSettings();
@@ -51,6 +54,7 @@ const tabStrip = new TabStrip(byId('tabs'), {
   },
 });
 
+const searchBar = new SearchBar(byId('search'), () => tabs.active);
 const settingsPanel = new SettingsPanel(byId('settings'), {
   host,
   activeProfile: () => tabs.active.settings.profile,
@@ -87,6 +91,7 @@ const actions = {
   },
   moveTabLeft: () => tabs.moveActive(-1),
   moveTabRight: () => tabs.moveActive(1),
+  find: () => searchBar.open(),
   toggleHide: () => tabs.active.toggleHide(),
   toggleTitleBar() {
     titleBarOverride = !titleBarShown();
@@ -153,6 +158,7 @@ host.tabs.onIcon(({ id, icon }) => {
   tab.icon = icon;
   renderTabs();
 });
+host.onError(showToast);
 host.pty.onData(({ id, data }) => tabs.find(id)?.receive(data));
 host.pty.onExit(({ id, failure }) => {
   const tab = tabs.find(id);

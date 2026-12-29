@@ -58,7 +58,7 @@ export class AppWindow {
     const settings = this.#config.resolve(profile);
     const id = this.#nextId++;
     this.#tabs.set(id, { profile: settings.profile, settings, pty: null });
-    return { id, settings, icon: await iconUrl(settings.launch) };
+    return { id, settings, cwd: settings.launch.cwd || this.cwd, icon: await iconUrl(settings.launch) };
   }
 
   closeTab(id) {
@@ -128,6 +128,10 @@ export class AppWindow {
 
   ptyOf(id) {
     return this.#tabs.get(id)?.pty;
+  }
+
+  showError(message) {
+    this.#send('error', message);
   }
 
   close() {

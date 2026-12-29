@@ -5,6 +5,7 @@ const listen = (channel) => (handler) => ipcRenderer.on(channel, (_event, payloa
 
 contextBridge.exposeInMainWorld('host', {
   init: () => ipcRenderer.invoke('init'),
+  onError: listen('error'),
   openConfig: send('config:open'),
   config: {
     read: () => ipcRenderer.invoke('config:read'),
@@ -22,6 +23,11 @@ contextBridge.exposeInMainWorld('host', {
     onAdd: listen('tab:add'),
     onSettings: listen('tab:settings'),
     onIcon: listen('tab:icon'),
+  },
+  links: {
+    resolvePaths: (request) => ipcRenderer.invoke('links:resolve', request),
+    openUrl: send('links:open-url'),
+    openFile: send('links:open-file'),
   },
   pty: {
     start: send('pty:start'),

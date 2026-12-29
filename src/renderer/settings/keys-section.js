@@ -10,6 +10,7 @@ const LABELS = {
   renameTab: '탭 이름 바꾸기',
   moveTabLeft: '탭을 왼쪽으로',
   moveTabRight: '탭을 오른쪽으로',
+  find: '출력에서 찾기',
   toggleHide: '줄 숨김 켜기/끄기',
   toggleTitleBar: '제목 표시줄 켜기/끄기',
   newWindow: '새 창',

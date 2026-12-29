@@ -36,6 +36,7 @@
     "renameTab": "Ctrl+Shift+R",
     "moveTabLeft": "Ctrl+Shift+PageUp",
     "moveTabRight": "Ctrl+Shift+PageDown",
+    "find": "Ctrl+Shift+F",
     "toggleHide": "Ctrl+Shift+H",
     "toggleTitleBar": "Ctrl+Shift+B",
     "newWindow": "Ctrl+Shift+N",

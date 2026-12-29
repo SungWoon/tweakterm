@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { clipboard, dialog, ipcMain, shell } from 'electron';
+import { openFile, openUrl, resolvePaths } from './opener.js';
 
 async function openInEditor(file) {
   const error = await shell.openPath(file);
@@ -45,6 +46,17 @@ export function registerIpc({ windowOf, openWindow, config }) {
   on('pty:input', (appWindow, { id, data }) => appWindow.ptyOf(id)?.write(data));
   on('pty:resize', (appWindow, { id, cols, rows }) => appWindow.ptyOf(id)?.resize(cols, rows));
   on('pty:ack', (appWindow, { id, length }) => appWindow.ptyOf(id)?.acknowledge(length));
+
+  ipcMain.handle('links:resolve', (_event, request) => resolvePaths(request));
+  const onOpen = (channel, open) => on(channel, async (appWindow, target) => {
+    try {
+      await open(target);
+    } catch (error) {
+      appWindow.showError(`could not open the link: ${error.message}`);
+    }
+  });
+  onOpen('links:open-url', openUrl);
+  onOpen('links:open-file', openFile);
 
   on('window:show', (appWindow) => appWindow.window.show());
   on('window:minimize', (appWindow) => appWindow.window.minimize());

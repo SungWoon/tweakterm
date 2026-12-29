@@ -151,6 +151,36 @@ body.no-titlebar::before {
 .pane { height: 100%; }
 .pane[hidden] { display: none; }
 
+#search {
+  position: fixed;
+  top: 40px;
+  right: 16px;
+  z-index: 4;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--fg) 25%, transparent);
+  border-radius: 6px;
+  background: var(--bg);
+  -webkit-app-region: no-drag;
+}
+
+#search[hidden] { display: none; }
+#search .count { min-width: 56px; text-align: center; opacity: 0.8; }
+
+#search :is(input, button) {
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 7%, var(--bg));
+  color: var(--fg);
+  font: inherit;
+}
+
+#search input { width: 200px; }
+#search :is(input, button):focus-visible { outline: 2px solid color-mix(in srgb, var(--fg) 60%, transparent); }
+
 #toast {
   position: fixed;
   right: 16px;

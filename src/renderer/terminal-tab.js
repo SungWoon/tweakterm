@@ -1,11 +1,13 @@
+import { SearchAddon } from '../../node_modules/@xterm/addon-search/lib/addon-search.mjs';
 import { Unicode11Addon } from '../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs';
 import { WebglAddon } from '../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs';
 import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { notificationText, TitleActivity } from './attention.js';
 import { CropView } from './crop-view.js';
+import { installLinks } from './links.js';
 import { terminalOptions } from './theme.js';
 
-const { pty, clipboard } = window.host;
+const { pty, clipboard, links } = window.host;
 
 // ConPTY reports the executable path as the title until the program sets its own.
 const EXECUTABLE_PATH = /^[a-z]:\\.*\.exe\s*$/i;
@@ -20,6 +22,7 @@ function createElement(className, parent) {
 export class TerminalTab {
   #element;
   #cropView;
+  #search = new SearchAddon();
   #webgl = null;
   #hidingRows = true;
   #exited = false;
@@ -27,10 +30,11 @@ export class TerminalTab {
   #programTitle;
   #customTitle = '';
 
-  constructor({ id, settings, icon }, { container, windowsBuild, onKey, onTitle, onAttention }) {
+  constructor({ id, settings, icon, cwd }, { container, windowsBuild, onKey, onTitle, onAttention, onSearchResults }) {
     this.id = id;
     this.settings = settings;
     this.icon = icon;
+    this.cwd = cwd;
     this.#programTitle = settings.profile;
     this.#element = createElement('pane', container);
     const clip = createElement('clip', this.#element);
@@ -44,7 +48,10 @@ export class TerminalTab {
     });
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = '11';
+    this.term.loadAddon(this.#search);
     this.term.open(slider);
+    installLinks(this.term, { ...links, defaultFolder: cwd });
+    this.#search.onDidChangeResults(onSearchResults);
     this.term.attachCustomKeyEventHandler(onKey);
     const activity = new TitleActivity();
     const attend = (message) => onAttention(this, message);
@@ -132,6 +139,20 @@ export class TerminalTab {
     Object.assign(this.term.options, terminalOptions(settings));
     this.#updateCrop();
     this.#layoutAfterPaint();
+  }
+
+  search(text, direction, options) {
+    if (!text) {
+      this.clearSearch();
+      return;
+    }
+    const found = direction < 0 ? this.#search.findPrevious(text, options) : this.#search.findNext(text, options);
+    if (found) this.#cropView.reveal(this.term.getSelectionPosition().start.y);
+  }
+
+  clearSearch() {
+    this.#search.clearDecorations();
+    this.term.clearSelection();
   }
 
   toggleHide() {
