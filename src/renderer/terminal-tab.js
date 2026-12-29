@@ -5,6 +5,7 @@ import { Terminal } from '../../node_modules/@xterm/xterm/lib/xterm.mjs';
 import { notificationText, TitleActivity } from './attention.js';
 import { CropView } from './crop-view.js';
 import { folderAt, installLinks } from './links.js';
+import { plainTitle } from './plain-title.js';
 import { terminalOptions } from './theme.js';
 
 const { pty, clipboard, links } = window.host;
@@ -70,7 +71,7 @@ export class TerminalTab {
   }
 
   get title() {
-    return this.#customTitle || this.#programTitle;
+    return plainTitle(this.#customTitle) || plainTitle(this.#programTitle) || this.settings.profile;
   }
 
   // What it takes to open this tab again.
