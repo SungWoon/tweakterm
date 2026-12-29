@@ -1,0 +1,99 @@
+import { APPEARANCE_SCHEMA } from '../../config/appearance-schema.js';
+import { button, h, selectBox } from './dom.js';
+import { createControl } from './fields.js';
+import { appearanceEntry, overrides, profilesOf, schemeNames } from './model.js';
+
+const SHARED = '';
+
+const GROUPS = {
+  '줄 숨김': {
+    hideTop: '위에서 숨길 줄 수',
+    hideBottom: '아래에서 숨길 줄 수',
+    revealCursor: '커서가 숨긴 줄에 있으면 보이기',
+  },
+  창: {
+    titleBar: '제목 표시줄과 탭',
+    padding: '안쪽 여백(px)',
+    opacity: '창 투명도',
+    backgroundImage: '배경 이미지',
+    backgroundImageOpacity: '배경 이미지 진하기',
+  },
+  글자: {
+    colorScheme: '색상표',
+    fontFamily: '글꼴',
+    fontSize: '글자 크기',
+    lineHeight: '줄 간격',
+    cursorStyle: '커서 모양',
+    cursorBlink: '커서 깜빡임',
+    scrollback: '스크롤로 되돌려 볼 줄 수',
+  },
+};
+
+export class AppearanceSection {
+  label = '모양';
+
+  #context;
+  #scope = null;
+
+  constructor(context) {
+    this.#context = context;
+  }
+
+  structure(config) {
+    return [Object.keys(profilesOf(config)), schemeNames(config)];
+  }
+
+  build(config) {
+    const profiles = Object.keys(profilesOf(config));
+    if (!profiles.includes(this.#scope)) this.#scope = null;
+    const scope = selectBox(
+      [[SHARED, '모든 프로필'], ...profiles.map((name) => [name, `${name} 프로필만`])],
+      this.#scope ?? SHARED,
+      (value) => {
+        this.#scope = value === SHARED ? null : value;
+        this.#context.rebuild();
+      },
+    );
+    const rows = [];
+    const groups = Object.entries(GROUPS).map(([title, fields]) => {
+      const built = Object.entries(fields).map(([key, label]) => this.#row(config, key, label));
+      rows.push(...built);
+      return h('fieldset', {}, h('legend', { textContent: title }), ...built.map((row) => row.element));
+    });
+    return {
+      element: h('div', {}, h('label', { className: 'row' }, h('span', { textContent: '적용 대상' }), scope), ...groups),
+      sync: (next) => rows.forEach((row) => row.sync(next)),
+    };
+  }
+
+  #row(config, key, label) {
+    const scope = this.#scope;
+    const { path } = appearanceEntry(config, scope, key);
+    const schema = key === 'colorScheme' ? { options: schemeNames(config) } : APPEARANCE_SCHEMA[key];
+    const control = createControl(schema, (value) => this.#context.save(path, value));
+    const reset = button('↺', () => this.#context.save(path, undefined), {
+      className: 'reset',
+      title: scope === null ? '기본값으로 되돌리기' : '모든 프로필 값을 따르기',
+    });
+    const note = h('small');
+    const browse = key === 'backgroundImage'
+      ? button('찾기', async () => {
+        const file = await this.#context.pickImage();
+        if (file) this.#context.save(path, file);
+      })
+      : null;
+    return {
+      element: h('div', { className: 'field' },
+        h('label', { className: 'row' }, h('span', { textContent: label }), control.element), browse, reset, note),
+      sync: (next) => {
+        const { value, canReset } = appearanceEntry(next, scope, key);
+        if (!control.element.contains(document.activeElement)) control.set(value);
+        reset.style.visibility = canReset ? 'visible' : 'hidden';
+        const active = this.#context.activeProfile();
+        note.textContent = scope === null && overrides(next, active, key)
+          ? `현재 탭은 ${active} 프로필에 따로 정한 값을 씁니다`
+          : '';
+      },
+    };
+  }
+}

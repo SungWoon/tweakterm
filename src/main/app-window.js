@@ -64,7 +64,10 @@ export class AppWindow {
   }
 
   reloadSettings() {
+    this.#send('config:changed', this.#config.snapshot);
     for (const [id, tab] of this.#tabs) {
+      // A tab outlives its deleted profile and keeps the last settings.
+      if (!this.#config.profiles.includes(tab.profile)) continue;
       tab.settings = this.#config.resolve(tab.profile);
       this.#send('tab:settings', { id, settings: tab.settings });
     }

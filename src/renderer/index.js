@@ -1,4 +1,5 @@
 import { createKeymap } from './keys.js';
+import { SettingsPanel } from './settings/panel.js';
 import { TabStrip } from './tab-strip.js';
 import { Tabs } from './tabs.js';
 import { TerminalTab } from './terminal-tab.js';
@@ -22,6 +23,7 @@ const tabs = new Tabs({
     host.tabs.activate(tabs.active.id);
     applyActiveSettings();
     renderTabs();
+    settingsPanel.refresh();
   },
   onReorder: renderTabs,
   onEmpty: () => host.window.close(),
@@ -31,6 +33,13 @@ const tabStrip = new TabStrip(byId('tabs'), {
   onSelect: (tab) => tabs.activate(tab),
   onClose: closeTab,
   onMove: (tab, index) => tabs.move(tab, index),
+});
+
+const settingsPanel = new SettingsPanel(byId('settings'), {
+  host,
+  activeProfile: () => tabs.active.settings.profile,
+  onClose: () => tabs.active?.term.focus(),
+  onError: showToast,
 });
 
 function closeTab(tab) {
@@ -51,6 +60,7 @@ const actions = {
     updateTitleBar();
   },
   newWindow: () => host.window.open(),
+  openSettings: () => settingsPanel.toggle(),
   openConfig: () => host.openConfig(),
   copy: () => tabs.active.copySelection(),
   paste: () => tabs.active.paste(),
@@ -105,10 +115,19 @@ host.pty.onExit(({ id, failure }) => {
 // Keeps the keyboard focus in the terminal while the title bar is clicked.
 byId('titlebar').addEventListener('mousedown', (event) => event.preventDefault());
 byId('new-tab').addEventListener('click', () => actions.newTab());
+byId('open-settings').addEventListener('click', () => settingsPanel.toggle());
 byId('tab-menu').addEventListener('click', () => host.tabs.popupMenu());
 byId('minimize').addEventListener('click', () => host.window.minimize());
 byId('maximize').addEventListener('click', () => host.window.maximize());
 byId('close').addEventListener('click', () => host.window.close());
-window.addEventListener('focus', () => tabs.active?.term.focus());
+window.addEventListener('focus', () => {
+  if (!settingsPanel.isOpen) tabs.active?.term.focus();
+});
+// Shortcuts that reach the page itself were not handled by a focused terminal.
+byId('settings').addEventListener('keydown', (event) => {
+  if (findAction(event) !== actions.openSettings) return;
+  event.preventDefault();
+  settingsPanel.close();
+});
 
 await tabs.open(initialProfile);

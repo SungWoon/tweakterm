@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createKeymap, parseShortcut } from '../src/renderer/keys.js';
+import { createKeymap, formatShortcut, parseShortcut } from '../src/renderer/keys.js';
 
 const press = (code, modifiers = {}) =>
   ({ code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...modifiers });
@@ -21,4 +21,20 @@ test('keymap returns the action of the pressed shortcut', () => {
   const find = createKeymap({ copy: 'Ctrl+Shift+C' }, { copy });
   assert.equal(find(press('KeyC', { ctrlKey: true, shiftKey: true })), copy);
   assert.equal(find(press('KeyC')), undefined);
+});
+
+test('a formatted shortcut matches the event it came from', () => {
+  for (const event of [
+    press('KeyH', { ctrlKey: true, shiftKey: true }),
+    press('Digit1', { altKey: true }),
+    press('Comma', { ctrlKey: true }),
+    press('F11'),
+  ]) assert.ok(parseShortcut(formatShortcut(event))(event));
+  assert.equal(formatShortcut(press('KeyH', { ctrlKey: true, shiftKey: true })), 'Ctrl+Shift+H');
+});
+
+test('plain keys and lone modifiers are not shortcuts', () => {
+  assert.equal(formatShortcut(press('KeyA')), null);
+  assert.equal(formatShortcut(press('KeyA', { shiftKey: true })), null);
+  assert.equal(formatShortcut(press('ControlLeft', { ctrlKey: true })), null);
 });

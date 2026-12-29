@@ -6,6 +6,12 @@ const listen = (channel) => (handler) => ipcRenderer.on(channel, (_event, payloa
 contextBridge.exposeInMainWorld('host', {
   init: () => ipcRenderer.invoke('init'),
   openConfig: send('config:open'),
+  config: {
+    read: () => ipcRenderer.invoke('config:read'),
+    update: (path, value) => ipcRenderer.invoke('config:update', { path, value }),
+    pickImage: () => ipcRenderer.invoke('config:pick-image'),
+    onChange: listen('config:changed'),
+  },
   tabs: {
     open: (profile) => ipcRenderer.invoke('tab:open', profile),
     close: send('tab:close'),

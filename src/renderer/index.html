@@ -6,6 +6,7 @@
   <title>term-wrapper</title>
   <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="settings/settings.css">
   <script type="module" src="index.js"></script>
 </head>
 <body>
@@ -15,11 +16,13 @@
     <button id="new-tab" aria-label="New tab" tabindex="-1">&#xE710;</button>
     <button id="tab-menu" aria-label="New tab with profile" tabindex="-1">&#xE70D;</button>
     <div id="drag-space"></div>
+    <button id="open-settings" aria-label="Settings" tabindex="-1">&#xE713;</button>
     <button id="minimize" aria-label="Minimize" tabindex="-1">&#xE921;</button>
     <button id="maximize" aria-label="Maximize" tabindex="-1">&#xE922;</button>
     <button id="close" aria-label="Close" tabindex="-1">&#xE8BB;</button>
   </header>
   <main id="stage"></main>
+  <aside id="settings" aria-label="Settings" tabindex="-1" hidden></aside>
   <div id="toast" role="status" hidden></div>
 </body>
 </html>

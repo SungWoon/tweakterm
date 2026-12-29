@@ -1,28 +1,8 @@
+import { APPEARANCE_SCHEMA, matchesSchema } from './appearance-schema.js';
+
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => typeof v === 'string';
-const flag = (v) => typeof v === 'boolean';
-const number = (min, max) => (v) => Number.isFinite(v) && v >= min && v <= max;
-const rowCount = (v) => Number.isInteger(v) && v >= 0 && v <= 50;
-const oneOf = (...values) => (v) => values.includes(v);
 const color = (v) => text(v) && /^#[0-9a-f]{6}$/i.test(v);
-
-const APPEARANCE_RULES = {
-  hideTop: rowCount,
-  hideBottom: rowCount,
-  revealCursor: flag,
-  titleBar: flag,
-  padding: number(0, 200),
-  opacity: number(0.2, 1),
-  backgroundImage: text,
-  backgroundImageOpacity: number(0, 1),
-  fontFamily: text,
-  fontSize: number(6, 72),
-  lineHeight: number(1, 3),
-  cursorStyle: oneOf('bar', 'block', 'underline'),
-  cursorBlink: flag,
-  scrollback: number(0, 1000000),
-  colorScheme: text,
-};
 
 function pick(source, path, errors, ruleFor) {
   if (source === undefined) return {};
@@ -41,7 +21,8 @@ function pick(source, path, errors, ruleFor) {
 }
 
 export const pickAppearance = (source, path, errors) =>
-  pick(source, path, errors, (key) => Object.hasOwn(APPEARANCE_RULES, key) && APPEARANCE_RULES[key]);
+  pick(source, path, errors, (key) =>
+    Object.hasOwn(APPEARANCE_SCHEMA, key) && ((value) => matchesSchema(APPEARANCE_SCHEMA[key], value)));
 
 export const pickColors = (source, path, errors) => pick(source, path, errors, () => color);
 

@@ -19,6 +19,17 @@ export function parseShortcut(shortcut) {
     code !== null && event.code === code && Object.entries(wanted).every(([name, on]) => event[name] === on);
 }
 
+const MODIFIER_CODE = /^(Control|Shift|Alt|Meta)(Left|Right)$/;
+
+// Returns null while the pressed keys do not form a usable shortcut yet.
+export function formatShortcut({ code, ctrlKey, shiftKey, altKey, metaKey }) {
+  if (!code || MODIFIER_CODE.test(code)) return null;
+  if (!ctrlKey && !altKey && !metaKey && !/^F\d+$/.test(code)) return null;
+  const modifiers = [[ctrlKey, 'Ctrl'], [shiftKey, 'Shift'], [altKey, 'Alt'], [metaKey, 'Win']];
+  const key = code.replace(/^Key(?=[A-Z]$)|^Digit(?=\d$)/, '');
+  return [...modifiers.filter(([on]) => on).map(([, name]) => name), key].join('+');
+}
+
 export function createKeymap(keys, actions) {
   const bindings = Object.entries(keys)
     .filter(([name]) => actions[name])

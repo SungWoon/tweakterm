@@ -26,7 +26,7 @@ function start() {
   };
 
   Menu.setApplicationMenu(null);
-  registerIpc({ windowOf: (contents) => windows.get(contents.id), openWindow, configFile });
+  registerIpc({ windowOf: (contents) => windows.get(contents.id), openWindow, config });
   config.on('change', () => windows.forEach((appWindow) => appWindow.reloadSettings()));
   app.on('second-instance', (_event, _argv, _cwd, request) => openWindow(request));
   app.on('window-all-closed', async () => {

@@ -36,7 +36,8 @@
     "toggleHide": "Ctrl+Shift+H",
     "toggleTitleBar": "Ctrl+Shift+B",
     "newWindow": "Ctrl+Shift+N",
-    "openConfig": "Ctrl+Comma",
+    "openSettings": "Ctrl+Comma",
+    "openConfig": "Ctrl+Shift+Comma",
     "copy": "Ctrl+Shift+C",
     "paste": "Ctrl+V"
   },

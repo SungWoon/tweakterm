@@ -1,13 +1,20 @@
 import { spawn } from 'node:child_process';
 import os from 'node:os';
-import { clipboard, ipcMain, shell } from 'electron';
+import { clipboard, dialog, ipcMain, shell } from 'electron';
 
 async function openInEditor(file) {
   const error = await shell.openPath(file);
   if (error) spawn('notepad.exe', [file], { detached: true, stdio: 'ignore' }).unref();
 }
 
-export function registerIpc({ windowOf, openWindow, configFile }) {
+const IMAGE_FILTERS = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
+
+async function pickImage({ window }) {
+  const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: IMAGE_FILTERS });
+  return filePaths[0] ?? null;
+}
+
+export function registerIpc({ windowOf, openWindow, config }) {
   const on = (channel, handler) =>
     ipcMain.on(channel, (event, payload) => {
       const appWindow = windowOf(event.sender);
@@ -19,6 +26,9 @@ export function registerIpc({ windowOf, openWindow, configFile }) {
     windowsBuild: Number(os.release().split('.')[2]),
   }));
   ipcMain.handle('tab:open', (event, profile) => windowOf(event.sender).openTab(profile));
+  ipcMain.handle('config:read', () => config.snapshot);
+  ipcMain.handle('config:update', (_event, { path, value }) => config.update(path, value));
+  ipcMain.handle('config:pick-image', (event) => pickImage(windowOf(event.sender)));
   ipcMain.handle('clipboard:read', () => clipboard.readText());
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text));
 
@@ -35,5 +45,5 @@ export function registerIpc({ windowOf, openWindow, configFile }) {
   on('window:maximize', (appWindow) => appWindow.toggleMaximize());
   on('window:close', (appWindow) => appWindow.close());
   on('window:new', ({ activeProfile, cwd }) => openWindow({ profile: activeProfile, cwd }));
-  on('config:open', () => openInEditor(configFile));
+  on('config:open', () => openInEditor(config.file));
 }

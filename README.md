@@ -24,6 +24,8 @@ bin\tw.cmd --profile claude
 
 ## 설정
 
+제목 표시줄의 톱니바퀴나 `Ctrl+,`로 설정 화면을 엽니다. 바꾼 값은 `config.json`에 저장되고 열린 창에 바로 반영됩니다. `env`는 설정 화면에 없으므로 파일에서 고칩니다.
+
 첫 실행 때 `%USERPROFILE%\.term-wrapper\config.json`이 생깁니다. 저장하면 열린 창에 바로 반영됩니다. 잘못된 값은 창 오른쪽 아래에 표시되고 기본값이 쓰입니다.
 
 `appearance`는 전체 프로필에 적용되고, `profiles.<이름>.appearance`에 쓴 값이 우선합니다.
@@ -56,13 +58,15 @@ bin\tw.cmd --profile claude
 | `Ctrl+Shift+H` | 현재 탭의 줄 숨김 켜기/끄기 |
 | `Ctrl+Shift+B` | 제목 표시줄 켜기/끄기 |
 | `Ctrl+Shift+N` | 같은 프로필로 새 창 |
-| `Ctrl+,` | 설정 파일 열기 |
+| `Ctrl+,` | 설정 화면 열기/닫기 |
+| `Ctrl+Shift+,` | 설정 파일 열기 |
 | `Ctrl+Shift+C`, 선택 후 `Ctrl+C` | 복사 |
 | `Ctrl+V` | 붙여넣기 |
 
 ## 코드 구조
 
 - `src/config` 설정 파일 읽기, 검사, 프로필 합치기
+- `src/renderer/settings` 설정 화면
 - `src/main` 창, ConPTY 프로세스, IPC
 - `src/renderer` 탭(`tabs.js`, `tab-strip.js`), 터미널 화면(`terminal-tab.js`), 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
 - `test` `npm test`로 실행
