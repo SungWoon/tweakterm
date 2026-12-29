@@ -10,12 +10,12 @@ BODY_BOTTOM = (22, 23, 28)
 OUTPUT = Path(__file__).parent.parent / "assets" / "icon.ico"
 
 
-def vertical_gradient(size, top, bottom):
-    column = Image.new("RGB", (1, size))
-    for y in range(size):
-        t = y / (size - 1)
+def vertical_gradient(width, height, top, bottom):
+    column = Image.new("RGB", (1, height))
+    for y in range(height):
+        t = y / (height - 1)
         column.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)))
-    return column.resize((size, size))
+    return column.resize((width, height))
 
 
 def draw(size):
@@ -30,7 +30,7 @@ def draw(size):
 
     face = Image.new("RGB", (n, n), BODY_TOP)
     body_top = round(bar)
-    face.paste(vertical_gradient(n - body_top, BODY_TOP, BODY_BOTTOM), (0, body_top))
+    face.paste(vertical_gradient(n, n - body_top, BODY_TOP, BODY_BOTTOM), (0, body_top))
     pen = ImageDraw.Draw(face)
     pen.rectangle((0, 0, n, bar), fill=(118, 124, 138))
     tab = (n * 0.14, n * 0.115, n * 0.5, bar)
