@@ -1,4 +1,4 @@
-import { firstVisibleRow, measureRows } from './crop.js';
+import { centerOffset, firstVisibleRow, measureRows } from './crop.js';
 
 const SETTLE_MS = 60;
 
@@ -41,8 +41,17 @@ export class CropView {
     const cols = Math.max(2, Math.floor(this.#stage.clientWidth / width));
     this.#visible = visible;
     if (cols !== this.#term.cols || total !== this.#term.rows) this.#term.resize(cols, total);
+    this.#center(cols * width, visible * height);
     // xterm updates its element size on the next paint, so reuse the size measured above.
     this.#slide(height);
+  }
+
+  // Rows and columns rarely fill the pane exactly; split the rest evenly between the sides.
+  #center(width, height) {
+    const { style } = this.#clip;
+    style.width = `${width}px`;
+    style.left = `${centerOffset(this.#stage.clientWidth, width, devicePixelRatio)}px`;
+    style.top = `${centerOffset(this.#stage.clientHeight, height, devicePixelRatio)}px`;
   }
 
   #slide(height = this.#cellSize().height) {

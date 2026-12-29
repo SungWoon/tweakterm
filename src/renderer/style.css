@@ -104,13 +104,14 @@ body.no-titlebar::before {
 #stage {
   flex: 1;
   min-height: 0;
-  margin: 0 var(--padding) var(--padding);
+  margin: var(--padding);
 }
 
-body.no-titlebar #stage { margin-top: var(--padding); }
-
 /* clip, unlike hidden, cannot be scrolled when the IME textarea gets focus in a cropped row. */
-.clip { overflow: clip; }
+.clip {
+  position: relative;
+  overflow: clip;
+}
 
 .pane { height: 100%; }
 .pane[hidden] { display: none; }
