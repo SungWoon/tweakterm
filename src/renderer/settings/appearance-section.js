@@ -102,7 +102,7 @@ export class AppearanceSection {
     const note = h('small');
     const browse = key === 'backgroundImage'
       ? button('찾기', async () => {
-        const file = await this.#context.pickImage();
+        const file = await this.#context.pickFile('image');
         if (file) this.#context.save(path, file);
       })
       : null;

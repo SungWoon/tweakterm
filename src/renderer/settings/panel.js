@@ -26,7 +26,7 @@ export class SettingsPanel {
       config: () => this.#config,
       save: (path, value) => this.#save(path, value),
       rebuild: () => this.#rebuild(),
-      pickImage: () => host.config.pickImage(),
+      pickFile: (kind) => host.config.pickFile(kind),
       activeProfile,
       currentGrid,
     };

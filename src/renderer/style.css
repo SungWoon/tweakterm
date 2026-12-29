@@ -62,6 +62,15 @@ body {
 
 .tab.dragging { background: color-mix(in srgb, var(--fg) 12%, transparent); }
 
+.tab-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+}
+
+.tab-icon[hidden] { display: none; }
+
 .tab-title {
   flex: 1;
   overflow: hidden;

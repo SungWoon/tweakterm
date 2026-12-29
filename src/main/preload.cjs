@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('host', {
   config: {
     read: () => ipcRenderer.invoke('config:read'),
     update: (path, value) => ipcRenderer.invoke('config:update', { path, value }),
-    pickImage: () => ipcRenderer.invoke('config:pick-image'),
+    pickFile: (kind) => ipcRenderer.invoke('config:pick-file', kind),
     onChange: listen('config:changed'),
   },
   tabs: {
@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('host', {
     popupMenu: send('tab:menu'),
     onAdd: listen('tab:add'),
     onSettings: listen('tab:settings'),
+    onIcon: listen('tab:icon'),
   },
   pty: {
     start: send('pty:start'),

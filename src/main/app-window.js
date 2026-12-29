@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { app, BrowserWindow, Menu, screen } from 'electron';
+import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -53,11 +54,11 @@ export class AppWindow {
     return this.#tabs.get(this.#activeId)?.profile ?? this.initialProfile;
   }
 
-  openTab(profile = this.activeProfile) {
+  async openTab(profile = this.activeProfile) {
     const settings = this.#config.resolve(profile);
     const id = this.#nextId++;
     this.#tabs.set(id, { profile: settings.profile, settings, pty: null });
-    return { id, settings };
+    return { id, settings, icon: await iconUrl(settings.launch) };
   }
 
   closeTab(id) {
@@ -70,11 +71,13 @@ export class AppWindow {
     this.#applyWindowStyle();
   }
 
-  popupProfileMenu() {
-    const items = this.#config.profiles.map((profile) => ({
+  async popupProfileMenu() {
+    const items = await Promise.all(this.#config.profiles.map(async (profile) => ({
       label: profile.replaceAll('&', '&&'),
+      icon: await menuIcon(this.#config.resolve(profile).launch),
       click: () => this.#send('tab:add', profile),
-    }));
+    })));
+    if (this.window.isDestroyed()) return;
     Menu.buildFromTemplate(items).popup({ window: this.window });
   }
 
@@ -85,6 +88,7 @@ export class AppWindow {
       if (!this.#config.profiles.includes(tab.profile)) continue;
       tab.settings = this.#config.resolve(tab.profile);
       this.#send('tab:settings', { id, settings: tab.settings });
+      iconUrl(tab.settings.launch).then((icon) => this.#send('tab:icon', { id, icon }));
     }
     this.#applyWindowStyle();
   }

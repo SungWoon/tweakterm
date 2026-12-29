@@ -37,6 +37,7 @@ export const pickLaunch = ({ appearance, ...launch }, path, errors) =>
     command: (v) => text(v) && v.length > 0,
     args: (v) => Array.isArray(v) && v.every(text),
     cwd: text,
+    icon: text,
     env: (v) => isObject(v) && Object.values(v).every(text),
   })[key]);
 

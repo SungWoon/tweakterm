@@ -25,9 +25,10 @@ export class TerminalTab {
   #programTitle;
   #customTitle = '';
 
-  constructor({ id, settings }, { container, windowsBuild, onKey, onTitle }) {
+  constructor({ id, settings, icon }, { container, windowsBuild, onKey, onTitle }) {
     this.id = id;
     this.settings = settings;
+    this.icon = icon;
     this.#programTitle = settings.profile;
     this.#element = createElement('pane', container);
     const clip = createElement('clip', this.#element);

@@ -29,7 +29,10 @@ export class TabStrip {
       const element = this.#elements.get(tab);
       element.ariaSelected = String(tab === active);
       element.title = tab.title;
-      element.firstChild.textContent = tab.title;
+      element.querySelector('.tab-title').textContent = tab.title;
+      const icon = element.querySelector('.tab-icon');
+      icon.hidden = !tab.icon;
+      if (tab.icon && icon.src !== tab.icon) icon.src = tab.icon;
       const current = this.#container.children[index];
       if (current !== element) this.#container.insertBefore(element, current ?? null);
     });
@@ -67,6 +70,11 @@ export class TabStrip {
     element.className = 'tab';
     element.role = 'tab';
 
+    const icon = document.createElement('img');
+    icon.className = 'tab-icon';
+    icon.alt = '';
+    icon.draggable = false;
+
     const title = document.createElement('span');
     title.className = 'tab-title';
 
@@ -87,7 +95,7 @@ export class TabStrip {
     element.addEventListener('auxclick', (event) => {
       if (event.button === MIDDLE_BUTTON) this.#handlers.onClose(tab);
     });
-    element.append(title, close);
+    element.append(icon, title, close);
     return element;
   }
 

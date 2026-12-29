@@ -122,6 +122,12 @@ host.tabs.onSettings(({ id, settings }) => {
   if (settings.window.cols !== cols || settings.window.rows !== rows) fitWindow(tab);
   showToast(settings.errors.join('\n'));
 });
+host.tabs.onIcon(({ id, icon }) => {
+  const tab = tabs.find(id);
+  if (!tab) return;
+  tab.icon = icon;
+  renderTabs();
+});
 host.pty.onData(({ id, data }) => tabs.find(id)?.receive(data));
 host.pty.onExit(({ id, failure }) => {
   const tab = tabs.find(id);

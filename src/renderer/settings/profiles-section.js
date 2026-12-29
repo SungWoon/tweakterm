@@ -43,6 +43,12 @@ export class ProfilesSection {
     });
     const cwd = textBox(null, (value) => save('cwd', value.trim() || undefined));
     cwd.element.placeholder = 'tw를 실행한 폴더';
+    const icon = textBox(null, (value) => save('icon', value.trim() || undefined));
+    icon.element.placeholder = '실행 파일의 아이콘';
+    const browseIcon = button('찾기', async () => {
+      const file = await this.#context.pickFile('icon');
+      if (file) save('icon', file);
+    });
     const args = h('textarea', { rows: 2, placeholder: '한 줄에 하나씩', spellcheck: false });
     args.onchange = () => {
       const lines = splitLines(args.value);
@@ -59,12 +65,14 @@ export class ProfilesSection {
         row('실행 파일', command.element),
         row('인수', args),
         row('시작 폴더', cwd.element),
+        h('div', { className: 'field' }, row('탭 아이콘', icon.element), browseIcon),
         remove),
       sync(next) {
         const profile = profilesOf(next)[name];
         const focused = document.activeElement;
         if (command.element !== focused) command.set(profile.command ?? '');
         if (cwd.element !== focused) cwd.set(profile.cwd ?? '');
+        if (icon.element !== focused) icon.set(profile.icon ?? '');
         if (args !== focused) args.value = (profile.args ?? []).join('\n');
       },
     };

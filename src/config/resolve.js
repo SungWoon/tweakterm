@@ -44,6 +44,7 @@ export function resolveSettings(defaults, user, requestedProfile, env = process.
       command: expandEnv(launch.command, env),
       args: launch.args ?? [],
       cwd: expandEnv(launch.cwd ?? '', env),
+      icon: expandEnv(launch.icon ?? '', env),
       env: launch.env ?? {},
     },
     window: { ...defaults.window, ...pickWindow(user.window, 'window', errors) },

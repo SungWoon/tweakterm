@@ -7,10 +7,13 @@ async function openInEditor(file) {
   if (error) spawn('notepad.exe', [file], { detached: true, stdio: 'ignore' }).unref();
 }
 
-const IMAGE_FILTERS = [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }];
+const FILE_FILTERS = {
+  image: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }],
+  icon: [{ name: 'Icons', extensions: ['ico', 'png', 'jpg', 'jpeg', 'exe'] }],
+};
 
-async function pickImage({ window }) {
-  const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: IMAGE_FILTERS });
+async function pickFile({ window }, kind) {
+  const { filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: FILE_FILTERS[kind] });
   return filePaths[0] ?? null;
 }
 
@@ -29,7 +32,7 @@ export function registerIpc({ windowOf, openWindow, config }) {
   ipcMain.handle('window:resize', (event, size) => windowOf(event.sender).resize(size));
   ipcMain.handle('config:read', () => config.snapshot);
   ipcMain.handle('config:update', (_event, { path, value }) => config.update(path, value));
-  ipcMain.handle('config:pick-image', (event) => pickImage(windowOf(event.sender)));
+  ipcMain.handle('config:pick-file', (event, kind) => pickFile(windowOf(event.sender), kind));
   ipcMain.handle('clipboard:read', () => clipboard.readText());
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text));
 
