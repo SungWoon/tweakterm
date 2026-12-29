@@ -1,7 +1,7 @@
 {
   "defaultProfile": "pwsh",
   "window": { "cols": 120, "rows": 34 },
-  "behavior": { "restoreTabs": true, "desktopNotifications": true },
+  "behavior": { "restoreTabs": true, "notifications": false },
   "appearance": {
     "hideTop": 0,
     "hideBottom": 0,

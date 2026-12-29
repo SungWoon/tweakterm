@@ -80,6 +80,7 @@ function saveSession() {
 }
 
 function raiseAttention(tab, message) {
+  if (!tab.settings.behavior.notifications) return;
   const watched = tab === tabs.active && document.hasFocus();
   if (watched || tab.needsAttention) return;
   tab.needsAttention = true;
@@ -134,7 +135,6 @@ function applyActiveSettings() {
 }
 
 function renderTabs() {
-  document.title = tabs.active?.title ?? '';
   tabStrip.render(tabs);
 }
 

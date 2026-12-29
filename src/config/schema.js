@@ -28,7 +28,7 @@ export const WINDOW_SCHEMA = {
 
 export const BEHAVIOR_SCHEMA = {
   restoreTabs: flag,
-  desktopNotifications: flag,
+  notifications: flag,
 };
 
 export function matchesSchema({ type, min, max, integer, options }, value) {

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { app, BrowserWindow, Menu, screen } from 'electron';
-import { APP_ID, ICON, launchArguments } from './identity.js';
+import { APP_ID, APP_NAME, ICON, launchArguments } from './identity.js';
 import { notify } from './notifier.js';
 import { iconUrl, menuIcon } from './profile-icon.js';
 import { PtyProcess } from './pty.js';
@@ -22,7 +22,7 @@ export class AppWindow {
     this.session = this.initial;
     const { cwd, profile } = tabs[active] ?? tabs[0];
     this.cwd = cwd;
-    const { appearance, colors, profile: name } = config.resolve(profile);
+    const { appearance, colors } = config.resolve(profile);
     this.window = new BrowserWindow({
       width: 1000,
       height: 640,
@@ -30,7 +30,7 @@ export class AppWindow {
       minHeight: 120,
       frame: false,
       show: false,
-      title: name,
+      title: APP_NAME,
       icon: ICON,
       backgroundColor: colors.background,
       opacity: appearance.opacity,
@@ -82,7 +82,6 @@ export class AppWindow {
 
   notify({ id, title, message }) {
     if (!this.window.isFocused()) this.window.flashFrame(true);
-    if (!this.#tabs.get(id)?.settings.behavior.desktopNotifications) return;
     notify({
       title,
       body: message,
