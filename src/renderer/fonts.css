@@ -1,0 +1,23 @@
+@font-face {
+  font-family: "Monoplex KR";
+  font-weight: 400;
+  src: url("../../assets/fonts/monoplex-kr/MonoplexKR-Regular.ttf");
+}
+
+@font-face {
+  font-family: "Monoplex KR";
+  font-weight: 700;
+  src: url("../../assets/fonts/monoplex-kr/MonoplexKR-Bold.ttf");
+}
+
+@font-face {
+  font-family: "D2Coding";
+  font-weight: 400;
+  src: url("../../assets/fonts/d2coding/D2Coding-Regular.ttf");
+}
+
+@font-face {
+  font-family: "D2Coding";
+  font-weight: 700;
+  src: url("../../assets/fonts/d2coding/D2Coding-Bold.ttf");
+}

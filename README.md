@@ -42,7 +42,7 @@ bin\tw.cmd --profile claude
 | `padding` | 안쪽 여백(px) |
 | `opacity` | 창 전체 투명도(0.2~1) |
 | `backgroundImage`, `backgroundImageOpacity` | 배경 이미지 경로와 진하기 |
-| `fontFamily`, `fontSize`, `lineHeight` | 글꼴 |
+| `fontFamily`, `fontSize`, `lineHeight` | 글꼴. `Monoplex KR`(기본값)과 `D2Coding`은 앱에 들어 있어 설치하지 않아도 됨 |
 | `cursorStyle`, `cursorBlink` | 커서 모양(`bar`, `block`, `underline`)과 깜빡임 |
 | `scrollback` | 스크롤로 되돌려 볼 줄 수 |
 | `colorScheme` | `colorSchemes`에 있는 색상표 이름 |
@@ -74,5 +74,6 @@ bin\tw.cmd --profile claude
 - `src/renderer/settings` 설정 화면
 - `src/main` 창, ConPTY 프로세스, IPC
 - `src/renderer` 탭(`tabs.js`, `tab-strip.js`), 터미널 화면(`terminal-tab.js`), 줄 숨김(`crop.js`, `crop-view.js`), 단축키, 색
+- `assets/fonts` 앱에 넣은 글꼴과 라이선스(SIL OFL 1.1)
 - `assets/terminal.ico` 아이콘. `python scripts/make-icon.py`로 다시 만듦
 - `test` `npm test`로 실행

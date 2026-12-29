@@ -10,7 +10,7 @@
     "opacity": 1,
     "backgroundImage": "",
     "backgroundImageOpacity": 0.25,
-    "fontFamily": "Cascadia Mono, D2Coding, Consolas, Malgun Gothic, monospace",
+    "fontFamily": "Monoplex KR, Cascadia Mono, Consolas, Malgun Gothic, monospace",
     "fontSize": 14,
     "lineHeight": 1.1,
     "cursorStyle": "bar",

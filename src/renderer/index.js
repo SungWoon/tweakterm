@@ -1,3 +1,4 @@
+import { loadFonts } from './fonts.js';
 import { createKeymap } from './keys.js';
 import { SettingsPanel } from './settings/panel.js';
 import { TabStrip } from './tab-strip.js';
@@ -17,6 +18,7 @@ const tabs = new Tabs({
   create: async (profile) => {
     const opened = await host.tabs.open(profile);
     showToast(opened.settings.errors.join('\n'));
+    await loadFonts(opened.settings.appearance.fontFamily);
     return new TerminalTab(opened, { container: byId('stage'), windowsBuild, onKey: handleKey, onTitle: renderTabs });
   },
   // The shell of the first tab should start with the final window size.
@@ -111,9 +113,13 @@ function handleKey(event) {
 }
 
 host.tabs.onAdd((profile) => tabs.open(profile));
-host.tabs.onSettings(({ id, settings }) => {
+host.tabs.onSettings(async ({ id, settings }) => {
   const tab = tabs.find(id);
   if (!tab) return;
+  tab.latestSettings = settings;
+  await loadFonts(settings.appearance.fontFamily);
+  // Newer settings may have arrived, or the tab may have closed, while the font was loading.
+  if (tab.latestSettings !== settings || !tabs.items.includes(tab)) return;
   const { cols, rows } = tab.settings.window;
   tab.applySettings(settings);
   if (tab !== tabs.active) return;

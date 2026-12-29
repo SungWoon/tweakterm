@@ -1,9 +1,11 @@
 import { APPEARANCE_SCHEMA, WINDOW_SCHEMA } from '../../config/schema.js';
+import { familyList, FONT_CHOICES, primaryFamily } from '../fonts.js';
 import { button, h, selectBox } from './dom.js';
 import { createControl } from './fields.js';
 import { appearanceEntry, overrides, profilesOf, schemeNames, windowEntry } from './model.js';
 
 const SHARED = '';
+const OTHER_FONT = '';
 
 const WINDOW_LABELS = { cols: '가로(글자 수)', rows: '세로(줄 수, 숨긴 줄 제외)' };
 
@@ -22,7 +24,7 @@ const GROUPS = {
   },
   글자: {
     colorScheme: '색상표',
-    fontFamily: '글꼴',
+    fontFamily: '글꼴 (앞에서부터 우선)',
     fontSize: '글자 크기',
     lineHeight: '줄 간격',
     cursorStyle: '커서 모양',
@@ -59,6 +61,7 @@ export class AppearanceSection {
     const rows = [];
     const groups = Object.entries(GROUPS).map(([title, fields]) => {
       const built = Object.entries(fields).map(([key, label]) => this.#row(config, key, label));
+      if (fields.fontFamily) built.splice(Object.keys(fields).indexOf('fontFamily'), 0, this.#fontRow());
       rows.push(...built);
       return h('fieldset', {}, h('legend', { textContent: title }), ...built.map((row) => row.element));
     });
@@ -72,6 +75,22 @@ export class AppearanceSection {
       element: h('div', {},
         h('label', { className: 'row' }, h('span', { textContent: '적용 대상' }), scope), ...groups, windowSize),
       sync: (next) => rows.forEach((row) => row.sync(next)),
+    };
+  }
+
+  #fontRow() {
+    const scope = this.#scope;
+    const picker = selectBox([...FONT_CHOICES, [OTHER_FONT, '직접 입력']], OTHER_FONT, (family) => {
+      if (family === OTHER_FONT) return;
+      const { path } = appearanceEntry(this.#context.config(), scope, 'fontFamily');
+      this.#context.save(path, familyList(family));
+    });
+    return {
+      element: h('label', { className: 'row' }, h('span', { textContent: '글꼴 고르기' }), picker),
+      sync: (next) => {
+        const family = primaryFamily(appearanceEntry(next, scope, 'fontFamily').value);
+        picker.value = FONT_CHOICES.some(([name]) => name === family) ? family : OTHER_FONT;
+      },
     };
   }
 
