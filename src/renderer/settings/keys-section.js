@@ -13,6 +13,7 @@ const LABELS = {
   find: '출력에서 찾기',
   toggleHide: '줄 숨김 켜기/끄기',
   toggleTitleBar: '제목 표시줄 켜기/끄기',
+  minimize: '창 내리기',
   newWindow: '새 창',
   openSettings: '설정 화면',
   openConfig: '설정 파일 열기',

@@ -39,6 +39,7 @@
     "find": "Ctrl+Shift+F",
     "toggleHide": "Ctrl+Shift+H",
     "toggleTitleBar": "Ctrl+Shift+B",
+    "minimize": "Ctrl+Shift+M",
     "newWindow": "Ctrl+Shift+N",
     "openSettings": "Ctrl+Comma",
     "openConfig": "Ctrl+Shift+Comma",

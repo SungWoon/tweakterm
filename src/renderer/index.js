@@ -114,6 +114,7 @@ const actions = {
     titleBarOverride = !titleBarShown();
     updateTitleBar();
   },
+  minimize: () => host.window.minimize(),
   newWindow: () => host.window.open(),
   openSettings: () => settingsPanel.toggle(),
   openConfig: () => host.openConfig(),

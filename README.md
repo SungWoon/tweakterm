@@ -74,6 +74,7 @@ bin\tw.cmd --profile claude
 | `Ctrl+Shift+F` | 출력에서 찾기 |
 | `Ctrl+Shift+H` | 현재 탭의 줄 숨김 켜기/끄기 |
 | `Ctrl+Shift+B` | 제목 표시줄 켜기/끄기 |
+| `Ctrl+Shift+M` | 창 내리기(최소화) |
 | `Ctrl+Shift+N` | 같은 프로필로 새 창 |
 | `Ctrl+,` | 설정 화면 열기/닫기 |
 | `Ctrl+Shift+,` | 설정 파일 열기 |
