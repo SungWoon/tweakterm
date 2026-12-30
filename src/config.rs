@@ -1,11 +1,22 @@
-//! Reads the same config.json as the Electron app. Invalid values are reported and replaced by defaults.
+//! Reads config.json. Invalid values are reported and replaced by defaults.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::picture::find_program;
+
 const DEFAULTS: &str = include_str!("../assets/default-config.json");
+
+/// Windows comes with powershell.exe only. PowerShell 7 is installed separately.
+pub fn default_shell() -> &'static str {
+    if find_program("pwsh.exe").is_some() { "pwsh.exe" } else { "powershell.exe" }
+}
+
+fn defaults_with(shell: &str) -> String {
+    DEFAULTS.replace("pwsh.exe", shell)
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -225,7 +236,7 @@ impl Config {
             if let Some(folder) = file.parent() {
                 std::fs::create_dir_all(folder)?;
             }
-            std::fs::write(file, DEFAULTS)?;
+            std::fs::write(file, defaults_with(default_shell()))?;
         }
         let mut config = Self::from_source("{}");
         config.file = file.into();
@@ -503,6 +514,13 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         assert_eq!(Value::Object(saved).to_string(), r#"{"window":{"rows":20,"cols":90}}"#);
         assert!(unchanged && refused && kept == "{ bad");
+    }
+
+    #[test]
+    fn the_first_config_starts_a_shell_that_windows_has() {
+        let settings = resolve(&defaults_with("powershell.exe"), None);
+        assert_eq!(settings.launch.command, "powershell.exe");
+        assert_eq!(settings.errors, [""; 0]);
     }
 
     #[test]

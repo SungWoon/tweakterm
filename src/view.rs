@@ -22,7 +22,7 @@ use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
 use winit::window::{CursorIcon, Icon, UserAttentionType, Window};
 
-use crate::config::{Appearance, Config, KeyPath, Launch, Settings};
+use crate::config::{Appearance, Config, KeyPath, Launch, Settings, default_shell};
 use crate::crop::measure_rows;
 use crate::font::{Fonts, is_available};
 use crate::input::TextInput;
@@ -769,7 +769,7 @@ impl View {
                 self.refresh_panel();
             }
             Action::AddProfile => match panel.new_name(&self.config.profiles()) {
-                Ok(name) => self.save(&["profiles".into(), name], Some(json!({ "command": "pwsh.exe" }))),
+                Ok(name) => self.save(&["profiles".into(), name], Some(json!({ "command": default_shell() }))),
                 Err(error) => self.show_toast(error.into()),
             },
             Action::AddScheme => match panel.new_name(&self.config.schemes()) {

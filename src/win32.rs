@@ -186,6 +186,10 @@ impl Registration {
             std::fs::copy(&current, program).map_err(text)?;
             let _ = std::fs::remove_file(&old);
         }
+        // An old link would hand on what this one does not set, such as the taskbar id of the Electron app.
+        if self.link.exists() {
+            std::fs::remove_file(&self.link).map_err(text)?;
+        }
         // Values go in as variables, so that no path can be read as part of the script.
         let script = "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TW_LINK); \
             $link.TargetPath = $env:TW_PROGRAM; $link.Arguments = ''; $link.WorkingDirectory = $env:USERPROFILE; \

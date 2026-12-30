@@ -86,7 +86,7 @@ fn is_program(file: &Path) -> bool {
     file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
 }
 
-fn find_program(command: &str) -> Option<PathBuf> {
+pub fn find_program(command: &str) -> Option<PathBuf> {
     let path = Path::new(command);
     if path.is_absolute() {
         return Some(path.into());
