@@ -87,6 +87,30 @@ fn encode_named(key: NamedKey, mods: ModifiersState, app_cursor: bool) -> Option
     Some(sequence.into_bytes())
 }
 
+/// Report of a mouse button or movement, for programs that asked for the mouse. `button` is 0 to 2 for
+/// left, middle and right, 3 for none and 64 or 65 for the wheel; column and row count from 0.
+pub fn mouse_report(
+    button: u8,
+    pressed: bool,
+    moved: bool,
+    mods: ModifiersState,
+    (column, row): (usize, usize),
+    sgr: bool,
+) -> Vec<u8> {
+    let extra = 8 * mods.alt_key() as u8 + 16 * mods.control_key() as u8 + 32 * moved as u8;
+    if sgr {
+        let end = if pressed { 'M' } else { 'm' };
+        return format!("\x1b[<{};{};{}{end}", button + extra, column + 1, row + 1).into_bytes();
+    }
+    // The old form has no room for cells beyond 223 and does not tell which button was released.
+    let cell = |at: usize| u8::try_from(at + 33).ok();
+    let button = if pressed { button } else { 3 };
+    match (cell(column), cell(row)) {
+        (Some(column), Some(row)) => vec![0x1b, b'[', b'M', 32 + button + extra, column, row],
+        _ => Vec::new(),
+    }
+}
+
 /// Pasted text must not be able to end the bracketed paste and run commands.
 pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
@@ -161,6 +185,15 @@ mod tests {
         assert_eq!(up(ModifiersState::empty(), false), b"\x1b[A");
         assert_eq!(up(ModifiersState::empty(), true), b"\x1bOA");
         assert_eq!(up(CTRL, true), b"\x1b[1;5A");
+    }
+
+    #[test]
+    fn the_mouse_is_reported_in_both_forms() {
+        let none = ModifiersState::empty();
+        assert_eq!(mouse_report(0, true, false, none, (4, 9), true), b"\x1b[<0;5;10M");
+        assert_eq!(mouse_report(2, false, false, CTRL, (0, 0), true), b"\x1b[<18;1;1m");
+        assert_eq!(mouse_report(0, true, true, none, (0, 1), false), b"\x1b[M\x40\x21\x22");
+        assert_eq!(mouse_report(0, true, false, none, (300, 1), false), b"");
     }
 
     #[test]

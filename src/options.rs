@@ -6,6 +6,8 @@ pub struct Options {
     pub cwd: Option<PathBuf>,
     pub default_cwd: Option<PathBuf>,
     pub config: Option<PathBuf>,
+    /// Add (or remove) the start menu entry and the "tw" command, then quit.
+    pub register: Option<bool>,
 }
 
 impl Options {
@@ -23,6 +25,8 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> 
             "--profile" | "-p" => options.profile = Some(value()?),
             "--cwd" => options.cwd = Some(value()?.into()),
             "--default-cwd" => options.default_cwd = Some(value()?.into()),
+            "--register" => options.register = Some(true),
+            "--unregister" => options.register = Some(false),
             "--config" => options.config = Some(value()?.into()),
             _ => return Err(format!("unknown option {name}")),
         }

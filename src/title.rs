@@ -17,6 +17,65 @@ fn is_spinner(character: char) -> bool {
     matches!(character, '\u{25d0}'..='\u{25d3}' | '\u{2800}'..='\u{28ff}')
 }
 
+/// Claude Code puts a busy mark in front of its title and drops it when it is done or needs an answer.
+#[derive(Default)]
+pub struct TitleActivity {
+    busy: bool,
+}
+
+impl TitleActivity {
+    /// Returns true when the program behind the title has just stopped working.
+    pub fn stopped(&mut self, title: &str) -> bool {
+        let mut start = title.chars();
+        let busy = start.next().is_some_and(is_spinner) && start.next().is_some_and(char::is_whitespace);
+        std::mem::replace(&mut self.busy, busy) && !busy
+    }
+}
+
+/// OSC 9 is a notification, except for "9;4;..." progress reports and other numbered ConEmu commands.
+fn is_notification(data: &[u8]) -> bool {
+    let digits = data.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    !data.is_empty() && !(digits > 0 && matches!(data.get(digits), None | Some(b';')))
+}
+
+/// Watches raw output for OSC 9, which the terminal library ignores.
+#[derive(Default)]
+pub struct NotificationScanner {
+    /// What has arrived of a sequence that is not complete yet.
+    pending: Vec<u8>,
+}
+
+impl NotificationScanner {
+    const START: &[u8] = b"\x1b]9;";
+    const LIMIT: usize = 1024;
+
+    /// Returns whether a notification was completed by these bytes.
+    pub fn scan(&mut self, bytes: &[u8]) -> bool {
+        let mut found = false;
+        for &byte in bytes {
+            let at = self.pending.len();
+            if at < Self::START.len() {
+                if byte == Self::START[at] {
+                    self.pending.push(byte);
+                } else {
+                    self.pending.clear();
+                    if byte == Self::START[0] {
+                        self.pending.push(byte);
+                    }
+                }
+            } else if matches!(byte, 0x07 | 0x1b) {
+                found |= is_notification(&self.pending[Self::START.len()..]);
+                self.pending.clear();
+            } else if at > Self::LIMIT {
+                self.pending.clear();
+            } else {
+                self.pending.push(byte);
+            }
+        }
+        found
+    }
+}
+
 pub fn plain_title(title: &str) -> String {
     let words = title.replace("\u{fe0f}\u{20e3}", "\u{20e3}");
     let mut text = String::new();
@@ -69,6 +128,22 @@ mod tests {
         ] {
             assert_eq!(plain_title(title), plain);
         }
+    }
+
+    #[test]
+    fn attention_is_raised_once_when_the_busy_mark_leaves_the_title() {
+        let mut activity = TitleActivity::default();
+        let titles = ["✳ Claude Code", "◐ Claude Code", "◑ Fix bug", "✳ Fix bug", "✳ Fix bug", "pwsh"];
+        assert_eq!(titles.map(|title| activity.stopped(title)), [false, false, false, true, false, false]);
+    }
+
+    #[test]
+    fn notifications_are_found_even_when_split_and_progress_is_not_one() {
+        let mut scanner = NotificationScanner::default();
+        assert!(!scanner.scan(b"text \x1b]9;build fin"));
+        assert!(scanner.scan(b"ished\x07 more"));
+        assert!(!scanner.scan(b"\x1b]9;4;1;50\x07\x1b]9;\x07\x1b]0;title\x07"));
+        assert!(scanner.scan(b"\x1b]9;done\x1b\\"));
     }
 
     #[test]

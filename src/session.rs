@@ -1,20 +1,23 @@
 //! One shell in a pseudo console, with the terminal state it draws into.
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use alacritty_terminal::Term;
-use alacritty_terminal::event::{EventListener, WindowSize};
+use alacritty_terminal::event::{Event, EventListener, OnResize, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::Config;
-use alacritty_terminal::tty::{self, Options, Shell};
+use alacritty_terminal::tty::{self, ChildEvent, EventedPty, EventedReadWrite, Options, Shell};
 use alacritty_terminal::vte::ansi::Processor;
+use polling::{Event as PollEvent, PollMode, Poller};
 
 use crate::config::Launch;
+use crate::title::NotificationScanner;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size {
@@ -43,15 +46,74 @@ pub struct Session<L: EventListener + Clone + Send + 'static> {
     size: Size,
 }
 
+/// Output of a program on its way to the terminal. A notification in it is passed on as a bell.
+struct Output<L> {
+    pty: tty::Pty,
+    scanner: NotificationScanner,
+    listener: L,
+}
+
+impl<L> Output<L> {
+    fn new(pty: tty::Pty, listener: L) -> Self {
+        Self { pty, scanner: NotificationScanner::default(), listener }
+    }
+}
+
+impl<L: EventListener> io::Read for Output<L> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.pty.reader().read(buffer)?;
+        if self.scanner.scan(&buffer[..count]) {
+            self.listener.send_event(Event::Bell);
+        }
+        Ok(count)
+    }
+}
+
+struct Watched<L>(Output<L>);
+
+impl<L: EventListener> EventedReadWrite for Watched<L> {
+    type Reader = Output<L>;
+    type Writer = <tty::Pty as EventedReadWrite>::Writer;
+
+    unsafe fn register(&mut self, poll: &Arc<Poller>, event: PollEvent, mode: PollMode) -> io::Result<()> {
+        // SAFETY: the caller keeps to the same contract.
+        unsafe { self.0.pty.register(poll, event, mode) }
+    }
+
+    fn reregister(&mut self, poll: &Arc<Poller>, event: PollEvent, mode: PollMode) -> io::Result<()> {
+        self.0.pty.reregister(poll, event, mode)
+    }
+
+    fn deregister(&mut self, poll: &Arc<Poller>) -> io::Result<()> {
+        self.0.pty.deregister(poll)
+    }
+
+    fn reader(&mut self) -> &mut Self::Reader {
+        &mut self.0
+    }
+
+    fn writer(&mut self) -> &mut Self::Writer {
+        self.0.pty.writer()
+    }
+}
+
+impl<L: EventListener> EventedPty for Watched<L> {
+    fn next_child_event(&mut self) -> Option<ChildEvent> {
+        self.0.pty.next_child_event()
+    }
+}
+
+impl<L> OnResize for Watched<L> {
+    fn on_resize(&mut self, size: WindowSize) {
+        self.0.pty.on_resize(size);
+    }
+}
+
 /// A process may be told to ignore Ctrl+C, and programs started from it inherit that. Undo it, or
 /// Ctrl+C would not stop anything when the terminal itself was started that way.
 fn accept_ctrl_c() {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn SetConsoleCtrlHandler(handler: *const std::ffi::c_void, add: i32) -> i32;
-    }
     // SAFETY: a null handler only changes the inherited flag of this process.
-    unsafe { SetConsoleCtrlHandler(std::ptr::null(), 0) };
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 0) };
 }
 
 fn window_size(size: Size, cell: (usize, usize)) -> WindowSize {
@@ -101,7 +163,8 @@ impl<L: EventListener + Clone + Send + 'static> Session<L> {
         };
         accept_ctrl_c();
         let pty = tty::new(&options, window_size(self.size, cell), 0)?;
-        let events = EventLoop::new(self.term.clone(), listener, pty, true, false)?;
+        let events =
+            EventLoop::new(self.term.clone(), listener.clone(), Watched(Output::new(pty, listener)), true, false)?;
         let sender = events.channel();
         Ok((sender, std::thread::spawn(move || drop(events.spawn().join()))))
     }
@@ -153,7 +216,6 @@ impl<L: EventListener + Clone + Send + 'static> Drop for Session<L> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alacritty_terminal::event::Event;
     use alacritty_terminal::index::{Column, Line, Point};
     use std::sync::Mutex;
     use std::sync::mpsc::{Sender, channel};

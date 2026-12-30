@@ -7,7 +7,10 @@ mod config;
 mod crop;
 mod draw;
 mod font;
+mod input;
 mod keys;
+mod lines;
+mod links;
 mod options;
 mod session;
 mod strip;
@@ -22,6 +25,11 @@ use winit::event_loop::EventLoop;
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = options::parse(std::env::args().skip(1))?;
+    if let Some(register) = options.register {
+        let done = if register { win32::register() } else { win32::unregister() }?;
+        win32::show_message(&done, false);
+        return Ok(());
+    }
     let file = match &options.config {
         Some(file) => std::path::absolute(file)?,
         None => std::env::home_dir().ok_or("no home folder")?.join(".tweakterm").join("config.json"),
@@ -39,7 +47,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 fn main() {
     if let Err(error) = run() {
-        win32::show_error(&error.to_string());
+        win32::show_message(&error.to_string(), true);
         std::process::exit(1);
     }
 }

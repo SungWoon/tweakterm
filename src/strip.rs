@@ -24,6 +24,10 @@ pub enum Hit {
     /// Empty title bar, or the top padding when the bar is hidden.
     Drag,
     Edge(ResizeDirection),
+    SearchInput,
+    SearchPrevious,
+    SearchNext,
+    SearchClose,
     Terminal,
 }
 
@@ -55,6 +59,7 @@ pub struct Strip {
     pub maximized: bool,
     /// Number of profiles in the open menu.
     pub menu: Option<usize>,
+    pub searching: bool,
 }
 
 impl Strip {
@@ -100,6 +105,23 @@ impl Strip {
         Rect { x, y: self.height() + index as f64 * height, width, height }
     }
 
+    /// The search bar, or one of the parts in it.
+    pub fn search(&self, part: Option<Hit>) -> Rect {
+        let scale = self.scale;
+        let width = (380.0 * scale).min(self.width - 16.0 * scale).max(160.0 * scale);
+        let bar =
+            Rect { x: self.width - width - 8.0 * scale, y: self.height() + 8.0 * scale, width, height: 36.0 * scale };
+        let button = 32.0 * scale;
+        let end = bar.x + bar.width;
+        match part {
+            None => bar,
+            Some(Hit::SearchPrevious) => Rect { x: end - 3.0 * button, width: button, ..bar },
+            Some(Hit::SearchNext) => Rect { x: end - 2.0 * button, width: button, ..bar },
+            Some(Hit::SearchClose) => Rect { x: end - button, width: button, ..bar },
+            Some(_) => Rect { width: bar.width - 3.0 * button, ..bar },
+        }
+    }
+
     fn edge(&self, x: f64, y: f64) -> Option<ResizeDirection> {
         use ResizeDirection::*;
         if self.maximized {
@@ -126,6 +148,12 @@ impl Strip {
         }
         if let Some(direction) = self.edge(x, y) {
             return Hit::Edge(direction);
+        }
+        if self.searching && self.search(None).contains(x, y) {
+            return [Hit::SearchPrevious, Hit::SearchNext, Hit::SearchClose]
+                .into_iter()
+                .find(|part| self.search(Some(*part)).contains(x, y))
+                .unwrap_or(Hit::SearchInput);
         }
         if !self.shown {
             return if y < self.padding * self.scale { Hit::Drag } else { Hit::Terminal };
@@ -159,6 +187,7 @@ mod tests {
             padding: 8.0,
             maximized: false,
             menu: None,
+            searching: false,
         }
     }
 
@@ -187,6 +216,15 @@ mod tests {
         let strip = Strip { menu: Some(2), ..strip(1) };
         let item = strip.menu_item(1);
         assert_eq!(strip.hit(item.center(), item.y + 1.0), Hit::MenuItem(1));
+    }
+
+    #[test]
+    fn the_search_bar_lies_over_the_terminal() {
+        let strip = Strip { searching: true, ..strip(1) };
+        let bar = strip.search(None);
+        assert_eq!(strip.hit(bar.x + 5.0, bar.y + 5.0), Hit::SearchInput);
+        assert_eq!(strip.hit(bar.x + bar.width - 5.0, bar.y + 5.0), Hit::SearchClose);
+        assert_eq!(strip.hit(bar.x - 5.0, bar.y + 5.0), Hit::Terminal);
     }
 
     #[test]

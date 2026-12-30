@@ -8,17 +8,26 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 
 use crate::canvas::{Canvas, cells, fit};
 use crate::font::Fonts;
+use crate::input::TextInput;
 use crate::strip::{Hit, Rect, Strip};
 use crate::tab::Tab;
 use crate::theme::{Theme, blend};
-use crate::view::View;
+use crate::view::{Link, Search, View};
+
+const MATCH: u32 = 0x5c4a1e;
+const CURRENT_MATCH: u32 = 0xb5651d;
+const ATTENTION: u32 = 0xff9f43;
 
 /// State of the window that only matters for drawing.
 struct Look<'a> {
     strip: Strip,
     hover: Hit,
     dragging: Option<u64>,
-    renaming: Option<&'a str>,
+    renaming: Option<&'a TextInput>,
+    search: Option<&'a Search>,
+    link: Option<&'a Link>,
+    /// Whether text being composed belongs to a field rather than the terminal.
+    typing: bool,
     preedit: &'a str,
     active: usize,
 }
@@ -33,7 +42,10 @@ impl View {
             strip: self.strip(),
             hover: self.hover,
             dragging: self.drag.as_ref().filter(|drag| drag.moving).map(|drag| drag.id),
-            renaming: self.renaming.as_deref(),
+            renaming: self.renaming.as_ref(),
+            search: self.search.as_ref(),
+            link: self.link.as_ref(),
+            typing: self.renaming.is_some() || self.search.as_ref().is_some_and(|search| search.focused),
             preedit: &self.preedit,
             active: self.active,
         };
@@ -45,10 +57,12 @@ impl View {
         let mut canvas = Canvas { pixels: &mut buffer, width: size.width as usize, height: size.height as usize };
         canvas.pixels.fill(tab.theme.background);
 
-        let preedit = if look.renaming.is_some() { "" } else { look.preedit };
-        let mut ime_area = terminal(&mut canvas, &mut self.fonts, tab, origin, preedit, cursor_on, self.focused);
+        let mut ime_area = terminal(&mut canvas, &mut self.fonts, tab, origin, &look, cursor_on, self.focused);
         if look.strip.shown {
             ime_area = title_bar(&mut canvas, &mut self.ui_fonts, &self.tabs, &look).or(ime_area);
+        }
+        if let Some(search) = look.search {
+            ime_area = search_bar(&mut canvas, &mut self.ui_fonts, search, &tab.theme, &look).or(ime_area);
         }
         if look.strip.menu.is_some() {
             menu(&mut canvas, &mut self.ui_fonts, &self.profiles, &tab.theme, &look);
@@ -71,11 +85,12 @@ fn terminal(
     fonts: &mut Fonts,
     tab: &Tab,
     (left, top): (usize, usize),
-    preedit: &str,
+    look: &Look,
     cursor_on: bool,
     focused: bool,
 ) -> Option<(usize, usize, usize)> {
     let theme = &tab.theme;
+    let preedit = if look.typing { "" } else { look.preedit };
     let first = tab.first_row() as i32;
     let (cell_width, cell_height) = (fonts.cell_width, fonts.cell_height);
     let term = tab.session.term.lock();
@@ -106,6 +121,13 @@ fn terminal(
         if cell.flags.contains(Flags::DIM) {
             foreground = blend(background, foreground, 160);
         }
+        if let Some(search) = look.search {
+            // Matches are in the order of the output, so only one of them can hold the cell.
+            let at = search.found.partition_point(|(_, end)| *end < cell.point);
+            if search.found.get(at).is_some_and(|(start, _)| *start <= cell.point) {
+                (foreground, background) = (0xffffff, if at == search.current { CURRENT_MATCH } else { MATCH });
+            }
+        }
         if content.selection.is_some_and(|range| range.contains(cell.point)) {
             background = theme.selection;
         }
@@ -124,7 +146,8 @@ fn terminal(
         for mark in cell.zerowidth().unwrap_or_default() {
             canvas.character(fonts, x, y, *mark, bold, foreground);
         }
-        if cell.flags.intersects(Flags::ALL_UNDERLINES) {
+        let linked = look.link.is_some_and(|link| link.cells.contains(&cell.point));
+        if linked || cell.flags.intersects(Flags::ALL_UNDERLINES) {
             canvas.rect(x, y + fonts.baseline as usize + line, wide, line, foreground);
         }
         if cell.flags.contains(Flags::STRIKEOUT) {
@@ -180,6 +203,10 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
         if look.dragging == Some(tab.id) {
             canvas.rect(x, y, width, height, theme.muted(30));
         }
+        if tab.needs_attention {
+            let dot = (6.0 * scale) as usize;
+            canvas.rect(x + (gap - dot) / 2 + dot / 4, y + (height - dot) / 2, dot, dot, ATTENTION);
+        }
         let hovered = matches!(hover, Hit::Tab(at) | Hit::TabClose(at) if *at == index);
         let color = theme.muted(if selected {
             255
@@ -198,18 +225,7 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
         match look.renaming.filter(|_| selected) {
             Some(name) => {
                 canvas.outline(x + gap / 2, text_y - 3, end - x - gap / 2, fonts.cell_height + 6, 1, theme.muted(102));
-                // Keep the end of a long name in sight, because that is where typing happens.
-                let text = format!("{name}{}", look.preedit);
-                let mut room = limit.saturating_sub(1);
-                let start = text.char_indices().rev().take_while(|(_, character)| {
-                    let fits = cells(*character) <= room;
-                    room = if fits { room - cells(*character) } else { 0 };
-                    fits
-                });
-                let start = start.last().map_or(text.len(), |(at, _)| at);
-                let end = canvas.text(fonts, x + gap, text_y, &text[start..], theme.foreground);
-                canvas.rect(end, text_y, scale.ceil() as usize, fonts.cell_height, theme.cursor);
-                typing = Some((end, text_y, fonts.cell_height));
+                typing = Some(field(canvas, fonts, (x + gap, text_y), limit, name, look.preedit, theme, scale));
             }
             None => {
                 canvas.text(fonts, x + gap, text_y, &fit(&tab.title(), limit), color);
@@ -240,6 +256,81 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
         icon(canvas, fonts, rect, symbol, if danger { 0xffffff } else { theme.foreground });
     }
     typing
+}
+
+/// Text with a caret. Returns where the caret is, as x, y and height.
+#[allow(clippy::too_many_arguments)]
+fn field(
+    canvas: &mut Canvas,
+    fonts: &mut Fonts,
+    (x, y): (usize, usize),
+    limit: usize,
+    input: &TextInput,
+    preedit: &str,
+    theme: &Theme,
+    scale: f64,
+) -> (usize, usize, usize) {
+    // Keep the caret in sight, because that is where typing happens.
+    let before = format!("{}{preedit}", input.before_caret());
+    let mut room = limit.saturating_sub(1);
+    let kept = before.char_indices().rev().take_while(|(_, character)| {
+        let width = cells(*character);
+        let fits = width <= room;
+        room = room.saturating_sub(width);
+        fits
+    });
+    let start = kept.last().map_or(before.len(), |(at, _)| at);
+    let shown = &before[start..];
+    let used = shown.chars().map(cells).sum::<usize>();
+    let after = fit(&input.text()[input.before_caret().len()..], limit.saturating_sub(used));
+    if input.is_selected() && preedit.is_empty() {
+        canvas.rect(x, y, used * fonts.cell_width, fonts.cell_height, theme.selection);
+    }
+    let caret = canvas.text(fonts, x, y, shown, theme.foreground);
+    canvas.text(fonts, caret, y, &after, theme.foreground);
+    canvas.rect(caret, y, scale.ceil() as usize, fonts.cell_height, theme.cursor);
+    (caret, y, fonts.cell_height)
+}
+
+/// Returns where the text is being typed.
+fn search_bar(
+    canvas: &mut Canvas,
+    fonts: &mut Fonts,
+    search: &Search,
+    theme: &Theme,
+    look: &Look,
+) -> Option<(usize, usize, usize)> {
+    let scale = look.strip.scale;
+    let gap = (12.0 * scale) as usize;
+    let (x, y, width, height) = pixels(look.strip.search(None));
+    canvas.rect(x, y, width, height, theme.muted(20));
+    canvas.outline(x, y, width, height, scale.ceil() as usize, theme.muted(64));
+    for (hit, symbol) in
+        [(Hit::SearchPrevious, '\u{e70e}'), (Hit::SearchNext, '\u{e70d}'), (Hit::SearchClose, '\u{e8bb}')]
+    {
+        let rect = look.strip.search(Some(hit));
+        if look.hover == hit {
+            let (x, y, width, height) = pixels(rect);
+            canvas.rect(x, y, width, height, theme.muted(50));
+        }
+        icon(canvas, fonts, rect, symbol, theme.foreground);
+    }
+    let count = match (search.input.text().is_empty(), search.found.len()) {
+        (true, _) => String::new(),
+        (_, 0) => "없음".into(),
+        (_, count) => format!("{}/{count}", search.current + 1),
+    };
+    let text_y = y + (height - fonts.cell_height) / 2;
+    let end = look.strip.search(Some(Hit::SearchPrevious)).x as usize - gap / 2;
+    let count_x = end.saturating_sub(count.chars().map(cells).sum::<usize>() * fonts.cell_width);
+    canvas.text(fonts, count_x, text_y, &count, theme.muted(180));
+    let limit = count_x.saturating_sub(x + 2 * gap) / fonts.cell_width;
+    if search.focused {
+        let place = (x + gap, text_y);
+        return Some(field(canvas, fonts, place, limit, &search.input, look.preedit, theme, scale));
+    }
+    canvas.text(fonts, x + gap, text_y, &fit(search.input.text(), limit), theme.muted(180));
+    None
 }
 
 fn menu(canvas: &mut Canvas, fonts: &mut Fonts, profiles: &[String], theme: &Theme, look: &Look) {

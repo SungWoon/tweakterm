@@ -14,7 +14,7 @@ use crate::crop::{bottom_below_cursor, first_visible_row};
 use crate::session::{Session, Size};
 use crate::tabs::SavedTab;
 use crate::theme::Theme;
-use crate::title::{folder_from_prompt, is_executable_path, plain_title};
+use crate::title::{TitleActivity, folder_from_prompt, is_executable_path, plain_title};
 
 const SETTLE: Duration = Duration::from_millis(150);
 
@@ -46,6 +46,9 @@ pub struct Tab {
     /// Rows of the terminal that fit in the window.
     pub visible: usize,
     pub settle_at: Option<Instant>,
+    /// Something happened here while the tab was not being looked at.
+    pub needs_attention: bool,
+    activity: TitleActivity,
     cwd: String,
     program_title: String,
     custom_title: String,
@@ -90,6 +93,8 @@ impl Tab {
             exited: false,
             visible: size.rows,
             settle_at: None,
+            needs_attention: false,
+            activity: TitleActivity::default(),
             cwd,
             program_title: settings.profile.clone(),
             custom_title: saved.name,
@@ -121,27 +126,38 @@ impl Tab {
         self.custom_title = name.trim().into();
     }
 
-    pub fn set_program_title(&mut self, title: Option<String>) {
+    /// Returns whether the program has just stopped working, as far as its title tells.
+    pub fn set_program_title(&mut self, title: Option<String>) -> bool {
+        let stopped = self.activity.stopped(title.as_deref().unwrap_or_default());
         let title = title.filter(|title| !title.is_empty() && !is_executable_path(title));
         self.program_title = title.unwrap_or_else(|| self.settings.profile.clone());
+        stopped
     }
 
     /// What it takes to open this tab again.
     pub fn saved(&mut self) -> SavedTab {
         // Full-screen programs hide the prompt, so the last known folder is kept.
-        if let Some(folder) = self.prompt_folder() {
+        let line = self.session.term.lock().grid().cursor.point.line;
+        if let Some(folder) = self.folder_at(line) {
             self.cwd = folder;
         }
         SavedTab { profile: self.settings.profile.clone(), name: self.custom_title.clone(), cwd: self.cwd.clone() }
     }
 
-    fn prompt_folder(&self) -> Option<String> {
+    /// The last known folder, for names that no prompt gives a folder for.
+    pub fn cwd(&self) -> &str {
+        &self.cwd
+    }
+
+    /// The folder of the prompt above a line, or of the one below when the screen was cleared in between.
+    pub fn folder_at(&self, line: Line) -> Option<String> {
         let term = self.session.term.lock();
         if term.mode().contains(TermMode::ALT_SCREEN) {
             return None;
         }
         let last = Column(term.columns() - 1);
-        (term.topmost_line().0..=term.grid().cursor.point.line.0).rev().find_map(|row| {
+        let above = (term.topmost_line().0..=line.0).rev();
+        above.chain(line.0 + 1..=term.bottommost_line().0).find_map(|row| {
             // Skip most rows without copying their text: a prompt starts with "(", "P" or a drive.
             let line = Line(row);
             let start = term.grid()[line][Column(0)].c;

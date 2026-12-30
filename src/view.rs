@@ -1,7 +1,7 @@
 //! The window: its tabs, and what mouse and keyboard do to them.
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::thread::JoinHandle;
@@ -19,12 +19,15 @@ use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, W
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::windows::WindowAttributesExtWindows;
-use winit::window::{CursorIcon, Window};
+use winit::window::{CursorIcon, UserAttentionType, Window};
 
 use crate::config::{Appearance, Config, Settings};
 use crate::crop::measure_rows;
 use crate::font::{Fonts, bundled_name};
+use crate::input::TextInput;
 use crate::keys::{self, Shortcut};
+use crate::lines::{logical_line, search};
+use crate::links;
 use crate::options::Options;
 use crate::session::Size;
 use crate::strip::{Hit, Strip};
@@ -45,6 +48,19 @@ pub struct Drag {
     start: f64,
 }
 
+/// Text under the mouse that can be opened while Ctrl is held.
+pub struct Link {
+    pub cells: Vec<Point>,
+    target: String,
+}
+
+pub struct Search {
+    pub input: TextInput,
+    pub focused: bool,
+    pub found: Vec<(Point, Point)>,
+    pub current: usize,
+}
+
 pub struct View {
     pub window: Rc<Window>,
     pub surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
@@ -56,7 +72,9 @@ pub struct View {
     pub hover: Hit,
     pub drag: Option<Drag>,
     /// The new name of the active tab while it is being typed.
-    pub renaming: Option<String>,
+    pub renaming: Option<TextInput>,
+    pub search: Option<Search>,
+    pub link: Option<Link>,
     pub preedit: String,
     pub toast: Option<(String, Instant)>,
     pub blink_on: bool,
@@ -80,6 +98,9 @@ pub struct View {
     held: Option<KeyCode>,
     mouse: PhysicalPosition<f64>,
     selecting: bool,
+    /// Mouse button that is down in a program that asked for the mouse.
+    forwarded: Option<u8>,
+    last_reported: Point,
     last_press: Option<(Instant, Hit, PhysicalPosition<f64>)>,
     wheel: f64,
     menu_open: bool,
@@ -105,6 +126,28 @@ fn claim_session(config: &Config) -> Option<(PathBuf, File)> {
     let mut options = OpenOptions::new();
     let lock = options.write(true).create(true).truncate(true).share_mode(0).open(folder.join("native.lock")).ok()?;
     Some((folder.join("session-native.json"), lock))
+}
+
+fn file_target(file: &Path, line: u32, column: u32) -> String {
+    if file.is_dir() {
+        // The trailing separator makes sure that Windows treats the target as a folder.
+        format!("{}\\", file.display())
+    } else {
+        links::editor_address(file, line, column)
+    }
+}
+
+/// Addresses set by programs may use any protocol; only harmless ones are opened.
+fn address_target(address: &str) -> Option<String> {
+    let scheme = address.split_once(':')?.0.to_ascii_lowercase();
+    match scheme.as_str() {
+        "http" | "https" | "mailto" => Some(address.into()),
+        "file" => {
+            let path = links::path_of_file_address(address)?;
+            links::existing_file("", &path).map(|file| file_target(&file, 0, 0))
+        }
+        _ => None,
+    }
 }
 
 impl View {
@@ -154,6 +197,8 @@ impl View {
             hover: Hit::Terminal,
             drag: None,
             renaming: None,
+            search: None,
+            link: None,
             preedit: String::new(),
             toast: None,
             blink_on: true,
@@ -174,6 +219,8 @@ impl View {
             held: None,
             mouse: PhysicalPosition::default(),
             selecting: false,
+            forwarded: None,
+            last_reported: Point::default(),
             last_press: None,
             wheel: 0.0,
             menu_open: false,
@@ -224,6 +271,7 @@ impl View {
             padding: self.tabs.get(self.active).map_or(0.0, |tab| tab.settings.appearance.padding),
             maximized: self.window.is_maximized(),
             menu: self.menu_open.then_some(self.profiles.len()),
+            searching: self.search.is_some(),
         }
     }
 
@@ -328,8 +376,11 @@ impl View {
 
     fn activate(&mut self, index: usize) {
         self.renaming = None;
+        self.search = None;
+        self.link = None;
         self.selecting = false;
         self.active = index.min(self.tabs.len() - 1);
+        self.tabs[self.active].needs_attention = false;
         self.use_active_settings();
         self.save_session();
     }
@@ -484,12 +535,18 @@ impl View {
             TermEvent::Wakeup => {
                 tab.watch_cursor();
                 if index == self.active {
+                    // Lines have moved, so what was found on them has too.
+                    self.link = None;
+                    self.refresh_search();
                     self.redraw();
                 }
             }
+            TermEvent::Bell => self.raise_attention(index),
             TermEvent::PtyWrite(text) => tab.session.write(text.into_bytes()),
             TermEvent::Title(title) => {
-                tab.set_program_title(Some(title));
+                if tab.set_program_title(Some(title)) {
+                    self.raise_attention(index);
+                }
                 self.redraw();
             }
             TermEvent::ResetTitle => {
@@ -530,6 +587,112 @@ impl View {
         }
     }
 
+    fn raise_attention(&mut self, index: usize) {
+        let watched = index == self.active && self.focused;
+        let tab = &mut self.tabs[index];
+        if tab.settings.notifications && !watched && !tab.needs_attention {
+            tab.needs_attention = true;
+            self.window.request_user_attention(Some(UserAttentionType::Informational));
+            self.redraw();
+        }
+    }
+
+    // Search
+
+    fn open_search(&mut self) {
+        let search = self.search.get_or_insert_with(|| Search {
+            input: TextInput::default(),
+            focused: true,
+            found: Vec::new(),
+            current: 0,
+        });
+        search.focused = true;
+        search.input.select_all();
+        self.redraw();
+    }
+
+    fn refresh_search(&mut self) {
+        let Some(search_bar) = &mut self.search else { return };
+        search_bar.found = search(&*self.tabs[self.active].session.term.lock(), search_bar.input.text());
+        search_bar.current = search_bar.current.min(search_bar.found.len().saturating_sub(1));
+    }
+
+    /// Starts from the newest output, because that is where one usually looks first.
+    fn find_typed(&mut self) {
+        self.refresh_search();
+        if let Some(search) = &mut self.search {
+            search.current = search.found.len().saturating_sub(1);
+        }
+        self.reveal_found();
+    }
+
+    fn find_next(&mut self, step: isize) {
+        self.refresh_search();
+        if let Some(search) = &mut self.search
+            && !search.found.is_empty()
+        {
+            search.current = tabs::neighbor(search.current, step, search.found.len());
+        }
+        self.reveal_found();
+    }
+
+    /// Scrolls when the match is outside the window or in the rows that are hidden.
+    fn reveal_found(&mut self) {
+        let found = self.search.as_ref().and_then(|search| search.found.get(search.current));
+        if let Some((start, _)) = found.copied() {
+            let tab = &mut self.tabs[self.active];
+            let hidden = tab.hidden().0 as i32;
+            let mut term = tab.session.term.lock();
+            let row = start.line.0 + term.grid().display_offset() as i32;
+            let last = hidden + tab.visible as i32 - 1;
+            if row < hidden {
+                term.scroll_display(Scroll::Delta(hidden - row));
+            } else if row > last {
+                term.scroll_display(Scroll::Delta(last - row));
+            }
+            drop(term);
+            tab.watch_cursor();
+        }
+        self.redraw();
+    }
+
+    // Links
+
+    fn update_link(&mut self) {
+        let on_terminal = self.strip().hit(self.mouse.x, self.mouse.y) == Hit::Terminal;
+        let link = if self.modifiers.control_key() && on_terminal { self.link_at_mouse() } else { None };
+        let cells = |link: &Option<Link>| link.as_ref().map(|link| link.cells.clone());
+        if cells(&link) != cells(&self.link) {
+            self.window.set_cursor(if link.is_some() { CursorIcon::Pointer } else { CursorIcon::Text });
+            self.redraw();
+        }
+        self.link = link;
+    }
+
+    fn link_at_mouse(&self) -> Option<Link> {
+        let (point, _) = self.point_at_mouse();
+        let tab = &self.tabs[self.active];
+        let term = tab.session.term.lock();
+        let line = logical_line(&*term, point.line);
+        if let Some(hyperlink) = term.grid()[point].hyperlink() {
+            let same = |cell: &&Point| term.grid()[**cell].hyperlink().as_ref() == Some(&hyperlink);
+            let cells = line.cells.iter().filter(same).copied().collect();
+            return Some(Link { cells, target: address_target(hyperlink.uri())? });
+        }
+        drop(term);
+        // The second half of a wide character belongs to the cell before it.
+        let at = line.cells.iter().rposition(|cell| *cell <= point)?;
+        if let Some((range, address)) = links::find_urls(&line.text).into_iter().find(|(range, _)| range.contains(&at))
+        {
+            return Some(Link { cells: line.cells[range].to_vec(), target: address });
+        }
+        let found = links::find_paths(&line.text).into_iter().find(|found| found.range.contains(&at))?;
+        let folder = tab.folder_at(line.first).unwrap_or_else(|| tab.cwd().into());
+        let file = links::existing_file(&folder, &found.path)?;
+        let target = file_target(&file, found.line, found.column);
+        Some(Link { cells: line.cells[found.range].to_vec(), target })
+    }
+
     fn send(&mut self, bytes: Vec<u8>) {
         self.show_cursor();
         let tab = &self.tabs[self.active];
@@ -557,9 +720,9 @@ impl View {
 
     fn paste(&mut self) {
         let Some(text) = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()) else { return };
-        if let Some(name) = &mut self.renaming {
-            name.extend(text.chars().filter(|character| !character.is_control()));
-            return self.redraw();
+        if let Some(input) = self.input() {
+            input.insert(&text);
+            return self.input_changed();
         }
         let bracketed = self.tabs[self.active].session.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
         self.send(keys::paste(&text, bracketed));
@@ -584,6 +747,7 @@ impl View {
                 self.title_bar_override = Some(!self.title_bar_shown());
                 self.layout();
             }
+            "find" => self.open_search(),
             "minimize" => self.window.set_minimized(true),
             "newWindow" => self.open_window(),
             // There is no settings screen yet, so both open the file.
@@ -614,33 +778,55 @@ impl View {
             self.title_bar_override = Some(true);
             self.layout();
         }
-        self.renaming = Some(self.tabs[self.active].title());
+        self.renaming = Some(TextInput::new(&self.tabs[self.active].title()));
         self.redraw();
     }
 
     fn finish_renaming(&mut self) {
         if let Some(name) = self.renaming.take() {
             let tab = &mut self.tabs[self.active];
-            if name != tab.title() {
-                tab.rename(&name);
+            if name.text() != tab.title() {
+                tab.rename(name.text());
             }
             self.save_session();
             self.redraw();
         }
     }
 
-    fn type_name(&mut self, event: &KeyEvent) {
-        let Some(name) = &mut self.renaming else { return };
-        match &event.logical_key {
-            Key::Named(NamedKey::Enter) => self.finish_renaming(),
-            Key::Named(NamedKey::Escape) => self.renaming = None,
-            Key::Named(NamedKey::Backspace) => {
-                name.pop();
-            }
-            _ if self.modifiers.control_key() => (),
-            _ => name.extend(event.text.iter().flat_map(|text| text.chars()).filter(|typed| !typed.is_control())),
+    /// The text field that has the keyboard, if any.
+    fn input(&mut self) -> Option<&mut TextInput> {
+        let search = self.search.as_mut().filter(|search| search.focused).map(|search| &mut search.input);
+        self.renaming.as_mut().or(search)
+    }
+
+    fn input_changed(&mut self) {
+        if self.renaming.is_none() {
+            self.find_typed();
         }
         self.redraw();
+    }
+
+    /// Returns whether a text field took the key.
+    fn type_text(&mut self, event: &KeyEvent) -> bool {
+        let mods = self.modifiers;
+        let renaming = self.renaming.is_some();
+        let Some(input) = self.input() else { return false };
+        let before = input.text().to_owned();
+        match &event.logical_key {
+            Key::Named(NamedKey::Enter) if renaming => self.finish_renaming(),
+            Key::Named(NamedKey::Enter) => self.find_next(if mods.shift_key() { 1 } else { -1 }),
+            Key::Named(NamedKey::Escape) if renaming => self.renaming = None,
+            Key::Named(NamedKey::Escape) => self.search = None,
+            Key::Named(key) if input.key(*key) => (),
+            _ if event.physical_key == KeyCode::KeyA && mods == ModifiersState::CONTROL => input.select_all(),
+            _ if mods.control_key() => (),
+            _ => input.insert(event.text.as_deref().unwrap_or_default()),
+        }
+        if self.input().is_some_and(|input| input.text() != before) {
+            self.input_changed();
+        }
+        self.redraw();
+        true
     }
 
     fn key(&mut self, event: KeyEvent) {
@@ -666,7 +852,14 @@ impl View {
             return self.redraw();
         }
         if let Some(code) = code {
-            if code == KeyCode::KeyC && mods == ModifiersState::CONTROL && self.tabs[self.active].has_selection() {
+            let copies = code == KeyCode::KeyC && mods == ModifiersState::CONTROL;
+            if copies && let Some(text) = self.input().map(|input| input.text().to_owned()) {
+                if let Some(clipboard) = &mut self.clipboard {
+                    let _ = clipboard.set_text(text);
+                }
+                return;
+            }
+            if copies && self.tabs[self.active].has_selection() {
                 return self.copy();
             }
             let bound = self.shortcuts.iter().find(|(shortcut, _)| shortcut.matches(code, mods));
@@ -674,8 +867,8 @@ impl View {
                 return self.run(&action);
             }
         }
-        if self.renaming.is_some() {
-            return self.type_name(&event);
+        if self.type_text(&event) {
+            return;
         }
         if mods == ModifiersState::SHIFT
             && let Key::Named(key @ (NamedKey::PageUp | NamedKey::PageDown)) = event.logical_key
@@ -693,8 +886,11 @@ impl View {
             Ime::Preedit(text, _) => self.preedit = text,
             Ime::Commit(text) => {
                 self.preedit.clear();
-                match &mut self.renaming {
-                    Some(name) => name.push_str(&text),
+                match self.input() {
+                    Some(input) => {
+                        input.insert(&text);
+                        self.input_changed();
+                    }
                     None => self.send(text.into_bytes()),
                 }
             }
@@ -723,20 +919,71 @@ impl View {
         if lines == 0 {
             return;
         }
+        self.link = None;
         let session = &self.tabs[self.active].session;
         let mode = *session.term.lock().mode();
         let count = lines.unsigned_abs() as usize;
-        if mode.intersects(TermMode::MOUSE_MODE) && mode.contains(TermMode::SGR_MOUSE) && !self.modifiers.shift_key() {
-            let (point, _) = self.point_at_mouse();
-            let button = if lines > 0 { 64 } else { 65 };
-            let report = format!("\x1b[<{button};{};{}M", point.column.0 + 1, point.line.0.max(0) + 1);
+        if mode.intersects(TermMode::MOUSE_MODE) && !self.modifiers.shift_key() {
+            let point = self.point_at_mouse().0;
             // One report per notch, as programs scroll several lines for each.
-            session.write(report.repeat(count.div_ceil(3)).into_bytes());
+            for _ in 0..count.div_ceil(3) {
+                self.report_mouse(if lines > 0 { 64 } else { 65 }, true, false, point);
+            }
         } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
             let arrow = if lines > 0 { "\x1bOA" } else { "\x1bOB" };
             session.write(arrow.repeat(count).into_bytes());
         } else {
             self.scroll(Scroll::Delta(lines));
+        }
+    }
+
+    fn report_mouse(&self, button: u8, pressed: bool, moved: bool, point: Point) {
+        let session = &self.tabs[self.active].session;
+        let sgr = session.term.lock().mode().contains(TermMode::SGR_MOUSE);
+        let cell = (point.column.0, point.line.0.max(0) as usize);
+        session.write(keys::mouse_report(button, pressed, moved, self.modifiers, cell, sgr));
+    }
+
+    /// Passes a press on to a program that asked for the mouse. Shift keeps it for selecting text.
+    fn forward_press(&mut self, button: u8) -> bool {
+        let mode = *self.tabs[self.active].session.term.lock().mode();
+        if !mode.intersects(TermMode::MOUSE_MODE) || self.modifiers.shift_key() {
+            return false;
+        }
+        let point = self.point_at_mouse().0;
+        self.report_mouse(button, true, false, point);
+        self.forwarded = Some(button);
+        true
+    }
+
+    fn forward_release(&mut self) {
+        if let Some(button) = self.forwarded.take() {
+            self.report_mouse(button, false, false, self.point_at_mouse().0);
+        }
+    }
+
+    fn forward_motion(&mut self) {
+        let mode = *self.tabs[self.active].session.term.lock().mode();
+        let button = self.forwarded;
+        let wanted = mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && button.is_some());
+        let point = self.point_at_mouse().0;
+        if wanted && self.last_reported != point && !self.modifiers.shift_key() {
+            self.last_reported = point;
+            self.report_mouse(button.unwrap_or(3), true, true, point);
+        }
+    }
+
+    fn press_other(&mut self, button: MouseButton) {
+        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        match (button, hit) {
+            (MouseButton::Middle, Hit::Tab(index) | Hit::TabClose(index)) => self.close_tab(index),
+            (MouseButton::Middle, Hit::Terminal) => {
+                self.forward_press(1);
+            }
+            (MouseButton::Right, Hit::Terminal) => {
+                self.forward_press(2);
+            }
+            _ => (),
         }
     }
 
@@ -788,7 +1035,24 @@ impl View {
             Hit::Edge(direction) => {
                 let _ = self.window.drag_resize_window(direction);
             }
+            Hit::SearchPrevious => self.find_next(-1),
+            Hit::SearchNext => self.find_next(1),
+            Hit::SearchClose => self.search = None,
+            Hit::SearchInput => self.open_search(),
             Hit::Terminal => {
+                if let Some(search) = &mut self.search {
+                    search.focused = false;
+                }
+                self.update_link();
+                if let Some(link) = &self.link {
+                    if let Err(error) = win32::open(&link.target) {
+                        self.show_toast(format!("could not open the link: {error}"));
+                    }
+                    return;
+                }
+                if self.forward_press(0) {
+                    return;
+                }
                 let (point, side) = self.point_at_mouse();
                 let kind = if double { SelectionType::Semantic } else { SelectionType::Simple };
                 let term = &self.tabs[self.active].session.term;
@@ -801,6 +1065,7 @@ impl View {
     }
 
     fn release(&mut self) {
+        self.forward_release();
         self.selecting = false;
         self.drag = None;
         self.redraw();
@@ -843,6 +1108,9 @@ impl View {
             return;
         }
         let hover = self.strip().hit(position.x, position.y);
+        if self.forwarded.is_some() || hover == Hit::Terminal {
+            self.forward_motion();
+        }
         if hover != self.hover {
             self.hover = hover;
             self.window.set_cursor(match hover {
@@ -852,6 +1120,7 @@ impl View {
             });
             self.redraw();
         }
+        self.update_link();
     }
 
     pub fn window_event(&mut self, event: WindowEvent) -> Result<(), softbuffer::SoftBufferError> {
@@ -872,7 +1141,12 @@ impl View {
                 self.focused = focused;
                 self.held = None;
                 self.show_cursor();
+                let tab = &mut self.tabs[self.active];
+                if tab.session.term.lock().mode().contains(TermMode::FOCUS_IN_OUT) {
+                    tab.session.write(if focused { "\x1b[I" } else { "\x1b[O" }.as_bytes());
+                }
                 if focused {
+                    tab.needs_attention = false;
                     self.apply_window_style();
                 } else {
                     // Shells change folders without telling, so the folders are read again here.
@@ -881,7 +1155,10 @@ impl View {
                 }
                 self.redraw();
             }
-            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+                self.update_link();
+            }
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => self.key(event),
             WindowEvent::Ime(event) => self.ime(event),
             WindowEvent::CursorMoved { position, .. } => self.mouse_moved(position),
@@ -891,11 +1168,8 @@ impl View {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.press(),
             WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.release(),
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Middle, .. } => {
-                if let Hit::Tab(index) | Hit::TabClose(index) = self.strip().hit(self.mouse.x, self.mouse.y) {
-                    self.close_tab(index);
-                }
-            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => self.press_other(button),
+            WindowEvent::MouseInput { state: ElementState::Released, .. } => self.forward_release(),
             WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
             _ => (),
         }
