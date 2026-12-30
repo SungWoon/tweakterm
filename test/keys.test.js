@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createKeymap, formatShortcut, parseShortcut } from '../src/renderer/keys.js';
+import { createImeControlKeys, createKeymap, formatShortcut, parseShortcut } from '../src/renderer/keys.js';
 
 const press = (code, modifiers = {}) =>
   ({ code, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...modifiers });
@@ -37,4 +37,21 @@ test('plain keys and lone modifiers are not shortcuts', () => {
   assert.equal(formatShortcut(press('KeyA')), null);
   assert.equal(formatShortcut(press('KeyA', { shiftKey: true })), null);
   assert.equal(formatShortcut(press('ControlLeft', { ctrlKey: true })), null);
+});
+
+test('ctrl+letter claimed by an ime is sent once per press', () => {
+  const sent = [];
+  const handle = createImeControlKeys((character) => sent.push(character));
+  const ctrlC = (type, keyCode) => handle({ ...press('KeyC', { ctrlKey: true }), type, keyCode });
+  assert.ok(!ctrlC('keydown', 67));
+  assert.ok(ctrlC('keydown', 229));
+  assert.ok(ctrlC('keydown', 67));
+  ctrlC('keyup', 67);
+  assert.ok(!ctrlC('keydown', 67));
+  assert.deepEqual(sent, ['\x03']);
+});
+
+test('text typed through an ime is left alone', () => {
+  const handle = createImeControlKeys(() => assert.fail());
+  assert.ok(!handle({ ...press('KeyC'), type: 'keydown', keyCode: 229 }));
 });

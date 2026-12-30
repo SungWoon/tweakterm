@@ -36,3 +36,20 @@ export function createKeymap(keys, actions) {
     .map(([name, shortcut]) => ({ matches: parseShortcut(shortcut), run: actions[name] }));
   return (event) => bindings.find(({ matches }) => matches(event))?.run;
 }
+
+const IME_KEY_CODE = 229;
+
+// A Korean IME may claim Ctrl+letter. xterm then skips the key, so Ctrl+C would not reach the program.
+export function createImeControlKeys(send) {
+  let sentCode = null;
+  // Returns true when the event is dealt with and xterm must not see it.
+  return ({ type, code, keyCode, ctrlKey, shiftKey, altKey, metaKey }) => {
+    if (type === 'keyup' && code === sentCode) sentCode = null;
+    if (type !== 'keydown' || !ctrlKey || shiftKey || altKey || metaKey || !/^Key[A-Z]$/.test(code)) return false;
+    // The IME may pass the same press on afterwards; sending it twice would quit some programs.
+    if (keyCode !== IME_KEY_CODE) return code === sentCode;
+    sentCode = code;
+    send(String.fromCharCode(code.charCodeAt(3) - 64));
+    return true;
+  };
+}

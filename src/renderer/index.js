@@ -1,5 +1,5 @@
 import { loadFonts } from './fonts.js';
-import { createKeymap } from './keys.js';
+import { createImeControlKeys, createKeymap } from './keys.js';
 import { SearchBar } from './search-bar.js';
 import { SettingsPanel } from './settings/panel.js';
 import { TabStrip } from './tab-strip.js';
@@ -139,11 +139,20 @@ function renderTabs() {
   tabStrip.render(tabs);
 }
 
+const sendImeControlKey = createImeControlKeys((character) => tabs.active.term.input(character));
+
 function handleKey(event) {
-  if (event.type !== 'keydown') return true;
+  if (event.type !== 'keydown') {
+    sendImeControlKey(event);
+    return true;
+  }
   const isCtrlC = event.ctrlKey && !event.shiftKey && !event.altKey && event.code === 'KeyC';
   const action = isCtrlC && tabs.active.term.hasSelection() ? actions.copy : findAction(event);
-  if (!action) return true;
+  if (!action) {
+    if (!sendImeControlKey(event)) return true;
+    event.preventDefault();
+    return false;
+  }
   event.preventDefault();
   action();
   return false;
