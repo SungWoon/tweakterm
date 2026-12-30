@@ -16,7 +16,7 @@ const options = parseCli(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd
 const windows = new Map();
 
 function start() {
-  const configFile = path.resolve(options.config ?? path.join(os.homedir(), '.term-wrapper', 'config.json'));
+  const configFile = path.resolve(options.config ?? path.join(os.homedir(), '.tweakterm', 'config.json'));
   const config = new ConfigStore(configFile);
   const store = new SessionStore(path.join(path.dirname(configFile), 'session.json'));
   const pageRoot = snapshotPage(APP_ROOT);

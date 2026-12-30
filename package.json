@@ -1,5 +1,5 @@
 {
-  "name": "term-wrapper",
+  "name": "tweakterm",
   "version": "0.1.0",
   "private": true,
   "description": "Windows terminal with a customizable look and croppable rows",

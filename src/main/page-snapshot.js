@@ -9,7 +9,7 @@ const LINKED_FOLDERS = ['node_modules', 'assets'];
 // Every window loads the page from disk. Copying the code at startup keeps later windows in step with
 // this process when the app is updated while it runs. Returns the src folder of the copy.
 export function snapshotPage(appRoot) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'term-wrapper-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tweakterm-'));
   const src = path.join(root, 'src');
   for (const part of PAGE_CODE) fs.cpSync(path.join(appRoot, 'src', part), path.join(src, part), { recursive: true });
   for (const name of LINKED_FOLDERS) fs.symlinkSync(path.join(appRoot, name), path.join(root, name), 'junction');

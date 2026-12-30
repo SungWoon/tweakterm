@@ -8,7 +8,7 @@ const LOW_WATER = 128 * 1024;
 const INHERITED_TERMINAL_VARS = ['WT_SESSION', 'WT_PROFILE_ID', 'TERM_PROGRAM_VERSION'];
 
 function childEnv(extra) {
-  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'term-wrapper' };
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'tweakterm' };
   for (const name of INHERITED_TERMINAL_VARS) delete env[name];
   return { ...env, ...extra };
 }
