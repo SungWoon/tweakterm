@@ -24,6 +24,8 @@ pub struct Appearance {
     pub title_bar: bool,
     pub padding: f64,
     pub opacity: f64,
+    pub background_image: String,
+    pub background_image_opacity: f64,
     pub font_family: String,
     pub font_size: f32,
     pub line_height: f32,
@@ -39,11 +41,12 @@ pub struct WindowSize {
     pub rows: usize,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Launch {
     pub command: String,
     pub args: Vec<String>,
     pub cwd: String,
+    pub icon: String,
     pub env: HashMap<String, String>,
 }
 
@@ -60,6 +63,8 @@ pub struct Settings {
     pub errors: Vec<String>,
 }
 
+/// Names that lead to a value in the config, from the outside in.
+pub type KeyPath = Vec<String>;
 type Object = Map<String, Value>;
 /// `None` when the setting is not known, otherwise whether the value is valid.
 type Rule = fn(&str, &Value) -> Option<bool>;
@@ -111,7 +116,7 @@ fn launch_rule(key: &str, value: &Value) -> Option<bool> {
     })
 }
 
-fn color(value: &Value) -> Option<u32> {
+pub fn color(value: &Value) -> Option<u32> {
     let digits = value.as_str()?.strip_prefix('#')?;
     (digits.len() == 6 && digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .then(|| u32::from_str_radix(digits, 16).ok())?
@@ -172,6 +177,47 @@ fn parse(source: &str) -> Result<Object, String> {
     }
 }
 
+fn value_at<'a>(object: &'a Object, path: &[String]) -> Option<&'a Value> {
+    let (first, rest) = path.split_first()?;
+    rest.iter().try_fold(object.get(first)?, |value, key| value.get(key))
+}
+
+/// Returns a copy of the user's config with one value replaced or removed.
+fn changed(defaults: &Object, user: &Object, path: &[String], value: Option<Value>) -> Result<Object, String> {
+    let (last, parents) = path.split_last().ok_or("no setting was named")?;
+    let mut next = user.clone();
+    // A file without profiles runs on the default ones; editing one must not drop the rest.
+    if path[0] == "profiles" && !next.contains_key("profiles") {
+        next.insert("profiles".into(), defaults["profiles"].clone());
+    }
+    // A color scheme in the file replaces the built-in one, so start from its full set of colors.
+    if path[0] == "colorSchemes"
+        && path.len() > 2
+        && value_at(user, &path[..2]).is_none()
+        && let Some(scheme) = value_at(defaults, &path[..2])
+    {
+        next = changed(defaults, &next, &path[..2], Some(scheme.clone()))?;
+    }
+    let mut target = &mut next;
+    for key in parents {
+        if value.is_none() && !target.contains_key(key) {
+            return Ok(next);
+        }
+        let inner = target.entry(key.clone()).or_insert_with(|| Object::new().into());
+        target = inner.as_object_mut().ok_or_else(|| format!("{key} must be an object"))?;
+    }
+    match value {
+        Some(value) => {
+            target.insert(last.clone(), value);
+        }
+        // Keeps the order of the others.
+        None => {
+            target.shift_remove(last);
+        }
+    }
+    Ok(next)
+}
+
 impl Config {
     /// Creates the file with the default settings when it does not exist.
     pub fn open(file: &Path) -> std::io::Result<Self> {
@@ -187,7 +233,7 @@ impl Config {
         Ok(config)
     }
 
-    fn from_source(source: &str) -> Self {
+    pub fn from_source(source: &str) -> Self {
         let defaults = parse(DEFAULTS).expect("the shipped config is valid");
         let mut config =
             Self { file: PathBuf::new(), defaults, user: Object::new(), source: String::new(), parse_error: None };
@@ -221,6 +267,55 @@ impl Config {
             Err(error) => self.parse_error = Some(format!("config.json: {error}")),
         }
         self.source = source;
+    }
+
+    pub fn default_value(&self, path: &[String]) -> Option<&Value> {
+        value_at(&self.defaults, path)
+    }
+
+    pub fn user_value(&self, path: &[String]) -> Option<&Value> {
+        value_at(&self.user, path)
+    }
+
+    pub fn profile(&self, name: &str) -> Option<&Value> {
+        self.profile_map().get(name)
+    }
+
+    /// Names of the color schemes, the built-in ones first.
+    pub fn schemes(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for schemes in [self.defaults.get("colorSchemes"), self.user.get("colorSchemes")] {
+            for name in schemes.and_then(Value::as_object).into_iter().flat_map(Map::keys) {
+                if !names.contains(name) {
+                    names.push(name.clone());
+                }
+            }
+        }
+        names
+    }
+
+    /// All colors of a scheme, where those it lacks come from the default one.
+    pub fn scheme_colors(&self, name: &str) -> Object {
+        let schemes = &self.defaults["colorSchemes"];
+        let object = |value: Option<&Value>| value.and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut colors = object(schemes.get(self.defaults["appearance"]["colorScheme"].as_str().unwrap_or_default()));
+        let own = self.user.get("colorSchemes").and_then(|schemes| schemes.get(name));
+        colors.extend(object(own.or_else(|| schemes.get(name))));
+        colors
+    }
+
+    /// Writes one value to the file, or removes it.
+    pub fn change(&mut self, path: &[String], value: Option<Value>) -> Result<(), String> {
+        // Someone may have edited the file a moment ago.
+        self.reload();
+        if let Some(error) = &self.parse_error {
+            return Err(error.clone());
+        }
+        let user = changed(&self.defaults, &self.user, path, value)?;
+        let text = serde_json::to_string_pretty(&user).map_err(|error| error.to_string())? + "\n";
+        std::fs::write(&self.file, &text).map_err(|error| format!("config.json: {error}"))?;
+        self.accept(text);
+        Ok(())
     }
 
     fn profile_map(&self) -> &Object {
@@ -260,6 +355,7 @@ impl Config {
         let launch = Launch {
             command: text("command"),
             cwd: text("cwd"),
+            icon: text("icon"),
             args: launch.get("args").and_then(Value::as_array).into_iter().flatten().map(strings).collect(),
             env: launch
                 .get("env")
@@ -275,6 +371,8 @@ impl Config {
         merge(&mut appearance, self.user.get("appearance"), "appearance", &mut errors, appearance_rule);
         let own = profile.get("appearance");
         merge(&mut appearance, own, &format!("{path}.appearance"), &mut errors, appearance_rule);
+        let picture = expand_env(appearance["backgroundImage"].as_str().unwrap_or_default(), env);
+        appearance.insert("backgroundImage".into(), picture.into());
         let mut window = section("window");
         merge(&mut window, self.user.get("window"), "window", &mut errors, window_rule);
         let mut behavior = section("behavior");
@@ -362,6 +460,49 @@ mod tests {
         let user = r#"{"profiles":{"a":{"command":"%HOME%\\a.exe","cwd":"%MISSING% 5%"}}}"#;
         let launch = resolve(user, Some("a")).launch;
         assert_eq!((launch.command.as_str(), launch.cwd.as_str()), ("C:\\me\\a.exe", "%MISSING% 5%"));
+    }
+
+    fn change(user: &str, path: &[&str], value: Option<Value>) -> Result<Value, String> {
+        let path: KeyPath = path.iter().map(|key| key.to_string()).collect();
+        changed(&parse(DEFAULTS).unwrap(), &parse(user).unwrap(), &path, value).map(Value::Object)
+    }
+
+    #[test]
+    fn changes_touch_only_the_named_value() {
+        let user = r#"{"a":1,"appearance":{"hideTop":1,"fontSize":18,"opacity":1},"window":5}"#;
+        let next = change(user, &["appearance", "hideTop"], None).unwrap();
+        assert_eq!(next.to_string(), r#"{"a":1,"appearance":{"fontSize":18,"opacity":1},"window":5}"#);
+        let next = change("{}", &["profiles", "cmd", "appearance", "hideTop"], Some(2.into())).unwrap();
+        assert_eq!(next["profiles"]["cmd"]["appearance"]["hideTop"], 2);
+        assert_eq!(next["profiles"]["claude"]["command"], "claude.exe");
+        assert!(change(user, &["window", "cols"], Some(80.into())).is_err());
+        assert_eq!(change("{}", &["keys", "copy"], None).unwrap().to_string(), "{}");
+    }
+
+    #[test]
+    fn editing_a_color_of_a_built_in_scheme_keeps_the_others() {
+        let next = change("{}", &["colorSchemes", "paper", "red"], Some("#ff0000".into())).unwrap();
+        assert_eq!(next["colorSchemes"]["paper"]["red"], "#ff0000");
+        assert_eq!(next["colorSchemes"]["paper"]["background"], "#f7f4ec");
+    }
+
+    #[test]
+    fn a_change_is_written_unless_the_file_is_broken() {
+        let file = std::env::temp_dir().join(format!("tweakterm-config-{}.json", std::process::id()));
+        std::fs::write(&file, "{}").unwrap();
+        let mut config = Config::open(&file).unwrap();
+        let path = ["window".to_owned(), "cols".to_owned()];
+        // An edit made outside in the meantime stays.
+        std::fs::write(&file, r#"{"window":{"rows":20}}"#).unwrap();
+        config.change(&path, Some(90.into())).unwrap();
+        let unchanged = !config.reload();
+        let saved = parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        std::fs::write(&file, "{ bad").unwrap();
+        let refused = config.change(&path, None).is_err();
+        let kept = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(Value::Object(saved).to_string(), r#"{"window":{"rows":20,"cols":90}}"#);
+        assert!(unchanged && refused && kept == "{ bad");
     }
 
     #[test]

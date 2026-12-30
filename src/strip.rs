@@ -1,6 +1,8 @@
 //! Where the tabs and buttons of the title bar are, in device pixels.
 use winit::window::ResizeDirection;
 
+use crate::settings::Part;
+
 const HEIGHT: f64 = 32.0;
 const TAB_WIDTH: f64 = 180.0;
 const MIN_TAB_WIDTH: f64 = 48.0;
@@ -28,6 +30,9 @@ pub enum Hit {
     SearchPrevious,
     SearchNext,
     SearchClose,
+    Settings,
+    /// Part of the settings screen.
+    Panel(Part),
     Terminal,
 }
 
@@ -40,7 +45,7 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn contains(&self, x: f64, y: f64) -> bool {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
         (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
     }
 
@@ -68,7 +73,7 @@ impl Strip {
     }
 
     fn tab_width(&self) -> f64 {
-        let taken = (2.0 * SMALL_BUTTON + 3.0 * BUTTON + DRAG_SPACE) * self.scale;
+        let taken = (3.0 * SMALL_BUTTON + 3.0 * BUTTON + DRAG_SPACE) * self.scale;
         let share = (self.width - taken) / self.tabs.max(1) as f64;
         share.clamp(MIN_TAB_WIDTH * self.scale, TAB_WIDTH * self.scale).floor()
     }
@@ -91,6 +96,7 @@ impl Strip {
         let (x, width) = match hit {
             Hit::NewTab => (end, small),
             Hit::Menu => (end + small, small),
+            Hit::Settings => (self.width - 3.0 * large - small, small),
             Hit::Minimize => (self.width - 3.0 * large, large),
             Hit::Maximize => (self.width - 2.0 * large, large),
             _ => (self.width - large, large),
@@ -161,7 +167,7 @@ impl Strip {
         if y >= self.height() {
             return Hit::Terminal;
         }
-        let buttons = [Hit::Close, Hit::Maximize, Hit::Minimize, Hit::NewTab, Hit::Menu];
+        let buttons = [Hit::Close, Hit::Maximize, Hit::Minimize, Hit::Settings, Hit::NewTab, Hit::Menu];
         if let Some(hit) = buttons.into_iter().find(|hit| self.button(*hit).contains(x, y)) {
             return hit;
         }

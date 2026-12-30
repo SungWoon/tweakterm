@@ -243,8 +243,8 @@ mod tests {
         let launch = Launch {
             command: "cmd.exe".into(),
             args: ["/q", "/k", "chcp 65001 >nul"].map(String::from).into(),
-            cwd: String::new(),
             env: HashMap::from([("FROM_PROFILE".into(), "yes".into())]),
+            ..Launch::default()
         };
         let size = Size { cols: 80, rows: 24 };
         let listener = Replies(Arc::new(Mutex::new(sender)));
@@ -276,8 +276,7 @@ mod tests {
 
     #[test]
     fn a_missing_program_is_reported_in_the_terminal() {
-        let launch =
-            Launch { command: "no-such-program.exe".into(), args: vec![], cwd: String::new(), env: HashMap::new() };
+        let launch = Launch { command: "no-such-program.exe".into(), ..Launch::default() };
         let size = Size { cols: 80, rows: 5 };
         let session = Session::start(&launch, None, Config::default(), size, (8, 16), Silent);
         let text =

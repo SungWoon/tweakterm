@@ -3,7 +3,12 @@ use std::collections::HashMap;
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
-const ANSI: [&str; 16] = [
+/// The colors of a scheme, of which the last 16 are the ANSI ones.
+pub const SCHEME_COLORS: [&str; 20] = [
+    "background",
+    "foreground",
+    "cursor",
+    "selectionBackground",
     "black",
     "red",
     "green",
@@ -49,12 +54,16 @@ impl Theme {
     /// Takes the named colors of a color scheme.
     pub fn new(colors: &HashMap<String, u32>) -> Self {
         let color = |name: &str| colors.get(name).copied().unwrap_or(0x808080);
+        let mut ansi = [0; 16];
+        for (target, name) in ansi.iter_mut().zip(&SCHEME_COLORS[4..]) {
+            *target = color(name);
+        }
         Self {
             background: color("background"),
             foreground: color("foreground"),
             cursor: color("cursor"),
             selection: color("selectionBackground"),
-            ansi: ANSI.map(color),
+            ansi,
         }
     }
 

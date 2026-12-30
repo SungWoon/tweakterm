@@ -80,6 +80,7 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             AppEvent::Terminal(id, event) => view.terminal_event(id, event),
             AppEvent::ConfigChanged => view.reload_config(),
+            AppEvent::Picked(path, value) => view.save(&path, Some(value)),
         }
         self.settle(event_loop);
     }

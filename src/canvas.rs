@@ -1,4 +1,5 @@
 //! Drawing into a window buffer of 0RGB pixels.
+use swash::scale::image::Content;
 use unicode_width::UnicodeWidthChar;
 
 use crate::font::Fonts;
@@ -38,6 +39,17 @@ impl Canvas<'_> {
         x
     }
 
+    /// Draws rows of RGBA pixels.
+    pub fn picture(&mut self, x: i32, y: i32, width: usize, data: &[u8]) {
+        for (index, pixel) in data.as_chunks::<4>().0.iter().enumerate().filter(|(_, pixel)| pixel[3] > 0) {
+            let (px, py) = (x + (index % width) as i32, y + (index / width) as i32);
+            if (0..self.width as i32).contains(&px) && (0..self.height as i32).contains(&py) {
+                let target = &mut self.pixels[py as usize * self.width + px as usize];
+                *target = blend(*target, u32::from_be_bytes([0, pixel[0], pixel[1], pixel[2]]), pixel[3]);
+            }
+        }
+    }
+
     pub fn outline(&mut self, x: usize, y: usize, width: usize, height: usize, line: usize, color: u32) {
         self.rect(x, y, width, line, color);
         self.rect(x, y + height - line, width, line, color);
@@ -55,12 +67,18 @@ impl Canvas<'_> {
     }
 
     pub fn character(&mut self, fonts: &mut Fonts, x: usize, y: usize, character: char, bold: bool, color: u32) {
-        if character == ' ' || self.block(fonts, x, y, character, color) {
+        // Joiners and variation marks change the character before them and have no look of their own.
+        let mark = matches!(character, '\u{200b}'..='\u{200d}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0020}'..='\u{e007f}');
+        if character == ' ' || mark || self.block(fonts, x, y, character, color) {
             return;
         }
         let baseline = y as i32 + fonts.baseline;
         let Some(image) = fonts.glyph(character, bold) else { return };
         let place = image.placement;
+        if image.content == Content::Color {
+            let (left, top) = (x as i32 + place.left, baseline - place.top);
+            return self.picture(left, top, place.width as usize, &image.data);
+        }
         if image.data.len() != (place.width * place.height) as usize {
             return;
         }

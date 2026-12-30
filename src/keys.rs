@@ -117,6 +117,31 @@ pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes() } else { text.into_bytes() }
 }
 
+/// Writes the pressed keys the way the config does, once they make up a shortcut that does not get in the
+/// way of typing.
+pub fn shortcut_text(code: KeyCode, mods: ModifiersState) -> Option<String> {
+    let name = format!("{code:?}");
+    let is_modifier = ["Control", "Shift", "Alt", "Super", "Meta"].iter().any(|start| name.starts_with(start));
+    let is_function = name.strip_prefix('F').is_some_and(|number| number.parse::<u8>().is_ok());
+    if is_modifier || !(is_function || mods.intersects(!ModifiersState::SHIFT)) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (modifier, name) in [
+        (ModifiersState::CONTROL, "Ctrl"),
+        (ModifiersState::SHIFT, "Shift"),
+        (ModifiersState::ALT, "Alt"),
+        (ModifiersState::SUPER, "Win"),
+    ] {
+        if mods.contains(modifier) {
+            parts.push(name);
+        }
+    }
+    let short = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit"));
+    parts.push(short.filter(|short| short.len() == 1).unwrap_or(&name));
+    Some(parts.join("+"))
+}
+
 /// A shortcut from the config, such as "Ctrl+Shift+T". Keys other than letters and digits use the
 /// KeyboardEvent.code names, which winit shares.
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +187,18 @@ mod tests {
         assert!(Shortcut::parse("ctrl+Comma").unwrap().matches(KeyCode::Comma, CTRL));
         assert!(Shortcut::parse("Ctrl+1").unwrap().matches(KeyCode::Digit1, CTRL));
         assert_eq!(Shortcut::parse(""), None);
+    }
+
+    #[test]
+    fn pressed_keys_are_written_as_they_are_read() {
+        for text in ["Ctrl+Shift+T", "Ctrl+Comma", "Alt+1", "F11", "Ctrl+PageUp"] {
+            let shortcut = Shortcut::parse(text).unwrap();
+            let codes = [KeyCode::KeyT, KeyCode::Comma, KeyCode::Digit1, KeyCode::F11, KeyCode::PageUp];
+            let code = codes.into_iter().find(|code| shortcut.matches(*code, shortcut.mods)).unwrap();
+            assert_eq!(shortcut_text(code, shortcut.mods).as_deref(), Some(text));
+        }
+        assert_eq!(shortcut_text(KeyCode::KeyA, ModifiersState::SHIFT), None);
+        assert_eq!(shortcut_text(KeyCode::ControlLeft, CTRL), None);
     }
 
     const CTRL: ModifiersState = ModifiersState::CONTROL;

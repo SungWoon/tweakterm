@@ -7,9 +7,10 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
+use serde_json::Value;
 use winit::event_loop::EventLoopProxy;
 
-use crate::config::{self, Settings};
+use crate::config::{self, KeyPath, Settings};
 use crate::crop::{bottom_below_cursor, first_visible_row};
 use crate::session::{Session, Size};
 use crate::tabs::SavedTab;
@@ -22,6 +23,8 @@ const SETTLE: Duration = Duration::from_millis(150);
 pub enum AppEvent {
     Terminal(u64, Event),
     ConfigChanged,
+    /// A file or color was chosen for a setting.
+    Picked(KeyPath, Value),
 }
 
 #[derive(Clone)]

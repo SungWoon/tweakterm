@@ -1,12 +1,15 @@
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::CursorShape;
+use image::RgbaImage;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 
 use crate::canvas::{Canvas, cells, fit};
+use crate::draw_settings::{self, Style};
 use crate::font::Fonts;
 use crate::input::TextInput;
 use crate::strip::{Hit, Rect, Strip};
@@ -45,27 +48,41 @@ impl View {
             renaming: self.renaming.as_ref(),
             search: self.search.as_ref(),
             link: self.link.as_ref(),
-            typing: self.renaming.is_some() || self.search.as_ref().is_some_and(|search| search.focused),
+            typing: self.renaming.is_some()
+                || self.search.as_ref().is_some_and(|search| search.focused)
+                || self.panel_focused(),
             preedit: &self.preedit,
             active: self.active,
         };
         let origin = self.origin();
+        let frame = self.panel_frame();
         let cursor_on = !self.focused || self.blink_on;
         let Some(tab) = self.tabs.get(self.active) else { return Ok(()) };
         self.surface.resize(width, height)?;
         let mut buffer = self.surface.buffer_mut()?;
         let mut canvas = Canvas { pixels: &mut buffer, width: size.width as usize, height: size.height as usize };
-        canvas.pixels.fill(tab.theme.background);
+        let opacity = tab.settings.appearance.background_image_opacity;
+        match self.background.pixels((size.width, size.height), opacity, tab.theme.background) {
+            Some(pixels) => canvas.pixels.copy_from_slice(pixels),
+            None => canvas.pixels.fill(tab.theme.background),
+        }
+        let icon_size = (16.0 * look.strip.scale).round() as u32;
+        let icons: Vec<_> = self.tabs.iter().map(|tab| self.icons.get(&tab.settings.launch, icon_size)).collect();
 
         let mut ime_area = terminal(&mut canvas, &mut self.fonts, tab, origin, &look, cursor_on, self.focused);
         if look.strip.shown {
-            ime_area = title_bar(&mut canvas, &mut self.ui_fonts, &self.tabs, &look).or(ime_area);
+            ime_area = title_bar(&mut canvas, &mut self.ui_fonts, &self.tabs, &icons, &look).or(ime_area);
         }
         if let Some(search) = look.search {
             ime_area = search_bar(&mut canvas, &mut self.ui_fonts, search, &tab.theme, &look).or(ime_area);
         }
+        if let Some(panel) = &self.panel {
+            let style = Style { theme: &tab.theme, hover: self.hover, preedit: &self.preedit };
+            ime_area = draw_settings::panel(&mut canvas, &mut self.ui_fonts, panel, &frame, &style).or(ime_area);
+        }
         if look.strip.menu.is_some() {
-            menu(&mut canvas, &mut self.ui_fonts, &self.profiles, &tab.theme, &look);
+            let icons: Vec<_> = self.launches.iter().map(|launch| self.icons.get(launch, icon_size)).collect();
+            menu(&mut canvas, &mut self.ui_fonts, &self.profiles, &icons, &tab.theme, &look);
         }
         if let Some((message, _)) = &self.toast {
             toast(&mut canvas, &mut self.ui_fonts, message, &tab.theme, look.strip.scale);
@@ -177,11 +194,11 @@ fn terminal(
     Some(area)
 }
 
-fn pixels(rect: Rect) -> (usize, usize, usize, usize) {
+pub fn pixels(rect: Rect) -> (usize, usize, usize, usize) {
     (rect.x as usize, rect.y as usize, rect.width as usize, rect.height as usize)
 }
 
-fn icon(canvas: &mut Canvas, fonts: &mut Fonts, rect: Rect, symbol: char, color: u32) {
+pub fn icon(canvas: &mut Canvas, fonts: &mut Fonts, rect: Rect, symbol: char, color: u32) {
     let (x, y, width, height) = pixels(rect);
     let Some(place) = fonts.glyph(symbol, false).map(|image| image.placement) else { return };
     let left = x as i32 + (width as i32 - place.width as i32) / 2 - place.left;
@@ -190,7 +207,13 @@ fn icon(canvas: &mut Canvas, fonts: &mut Fonts, rect: Rect, symbol: char, color:
 }
 
 /// Returns where a tab name is being typed.
-fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) -> Option<(usize, usize, usize)> {
+fn title_bar(
+    canvas: &mut Canvas,
+    fonts: &mut Fonts,
+    tabs: &[Tab],
+    icons: &[Option<Rc<RgbaImage>>],
+    look: &Look,
+) -> Option<(usize, usize, usize)> {
     let Look { strip, hover, .. } = look;
     let theme = &tabs[look.active].theme;
     let scale = strip.scale;
@@ -205,7 +228,7 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
         }
         if tab.needs_attention {
             let dot = (6.0 * scale) as usize;
-            canvas.rect(x + (gap - dot) / 2 + dot / 4, y + (height - dot) / 2, dot, dot, ATTENTION);
+            canvas.rect(x + (gap - dot) / 2, y + (height - dot) / 2, dot, dot, ATTENTION);
         }
         let hovered = matches!(hover, Hit::Tab(at) | Hit::TabClose(at) if *at == index);
         let color = theme.muted(if selected {
@@ -220,7 +243,14 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
             canvas.rect(x, y + height - line, width, line, theme.muted(153));
         }
         let text_y = y + (height - fonts.cell_height) / 2;
-        let end = close.map_or(x + width - gap / 2, |close| close.x as usize);
+        let mut x = x;
+        if let Some(icon) = icons.get(index).and_then(Option::as_ref) {
+            let top = y + (height - icon.height() as usize) / 2;
+            canvas.picture((x + gap) as i32, top as i32, icon.width() as usize, icon.as_raw());
+            x += icon.width() as usize + gap / 2;
+        }
+        let right = pixels(strip.tab(index)).0 + width;
+        let end = close.map_or(right - gap / 2, |close| close.x as usize);
         let limit = end.saturating_sub(x + gap) / fonts.cell_width;
         match look.renaming.filter(|_| selected) {
             Some(name) => {
@@ -243,6 +273,7 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
     for (hit, symbol) in [
         (Hit::NewTab, '\u{e710}'),
         (Hit::Menu, '\u{e70d}'),
+        (Hit::Settings, '\u{e713}'),
         (Hit::Minimize, '\u{e921}'),
         (Hit::Maximize, maximize),
         (Hit::Close, '\u{e8bb}'),
@@ -260,7 +291,7 @@ fn title_bar(canvas: &mut Canvas, fonts: &mut Fonts, tabs: &[Tab], look: &Look) 
 
 /// Text with a caret. Returns where the caret is, as x, y and height.
 #[allow(clippy::too_many_arguments)]
-fn field(
+pub fn field(
     canvas: &mut Canvas,
     fonts: &mut Fonts,
     (x, y): (usize, usize),
@@ -325,6 +356,9 @@ fn search_bar(
     let count_x = end.saturating_sub(count.chars().map(cells).sum::<usize>() * fonts.cell_width);
     canvas.text(fonts, count_x, text_y, &count, theme.muted(180));
     let limit = count_x.saturating_sub(x + 2 * gap) / fonts.cell_width;
+    if search.input.text().is_empty() && !(search.focused && !look.preedit.is_empty()) {
+        canvas.text(fonts, x + gap, text_y, &fit("출력에서 찾기", limit), theme.muted(110));
+    }
     if search.focused {
         let place = (x + gap, text_y);
         return Some(field(canvas, fonts, place, limit, &search.input, look.preedit, theme, scale));
@@ -333,13 +367,26 @@ fn search_bar(
     None
 }
 
-fn menu(canvas: &mut Canvas, fonts: &mut Fonts, profiles: &[String], theme: &Theme, look: &Look) {
+fn menu(
+    canvas: &mut Canvas,
+    fonts: &mut Fonts,
+    profiles: &[String],
+    icons: &[Option<Rc<RgbaImage>>],
+    theme: &Theme,
+    look: &Look,
+) {
     for (index, profile) in profiles.iter().enumerate() {
         let (x, y, width, height) = pixels(look.strip.menu_item(index));
         canvas.rect(x, y, width, height, theme.muted(if look.hover == Hit::MenuItem(index) { 60 } else { 25 }));
         let gap = (12.0 * look.strip.scale) as usize;
-        let text = fit(profile, (width - 2 * gap) / fonts.cell_width);
-        canvas.text(fonts, x + gap, y + (height - fonts.cell_height) / 2, &text, theme.foreground);
+        if let Some(icon) = icons.get(index).and_then(Option::as_ref) {
+            let top = y + (height - icon.height() as usize) / 2;
+            canvas.picture((x + gap) as i32, top as i32, icon.width() as usize, icon.as_raw());
+        }
+        // Names line up, whether or not a profile has an icon.
+        let indent = (24.0 * look.strip.scale) as usize;
+        let text = fit(profile, width.saturating_sub(2 * gap + indent) / fonts.cell_width);
+        canvas.text(fonts, x + gap + indent, y + (height - fonts.cell_height) / 2, &text, theme.foreground);
     }
 }
 

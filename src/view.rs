@@ -14,33 +14,39 @@ use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::Rgb;
 use arboard::Clipboard;
+use serde_json::{Value, json};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
-use winit::platform::windows::WindowAttributesExtWindows;
-use winit::window::{CursorIcon, UserAttentionType, Window};
+use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+use winit::window::{CursorIcon, Icon, UserAttentionType, Window};
 
-use crate::config::{Appearance, Config, Settings};
+use crate::config::{Appearance, Config, KeyPath, Launch, Settings};
 use crate::crop::measure_rows;
-use crate::font::{Fonts, bundled_name};
+use crate::font::{Fonts, is_available};
 use crate::input::TextInput;
-use crate::keys::{self, Shortcut};
+use crate::keys::{self, Shortcut, shortcut_text};
 use crate::lines::{logical_line, search};
 use crate::links;
 use crate::options::Options;
+use crate::picture::{Background, Icons};
 use crate::session::Size;
-use crate::strip::{Hit, Strip};
+use crate::settings::{Action, FileKind, Frame, Panel, Part};
+use crate::strip::{Hit, Rect, Strip};
 use crate::tab::{AppEvent, Tab};
 use crate::tabs::{self, SavedTab, SavedWindow};
 use crate::win32;
 
 const TITLE: &str = "tweakterm";
+/// The number that build.rs gives the icon in the program file.
+const ICON: u16 = 1;
 const UI_FONT_SIZE: f64 = 12.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const BLINK: Duration = Duration::from_millis(530);
 const TOAST: Duration = Duration::from_secs(8);
 const DRAG_THRESHOLD: f64 = 5.0;
+const PANEL_WIDTH: f64 = 520.0;
 
 pub struct Drag {
     pub id: u64,
@@ -66,15 +72,21 @@ pub struct View {
     pub surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
     pub fonts: Fonts,
     pub ui_fonts: Fonts,
+    pub background: Background,
+    pub icons: Icons,
     pub tabs: Vec<Tab>,
     pub active: usize,
     pub profiles: Vec<String>,
+    /// How each of the profiles is started, for their icons.
+    pub launches: Vec<Launch>,
     pub hover: Hit,
     pub drag: Option<Drag>,
     /// The new name of the active tab while it is being typed.
     pub renaming: Option<TextInput>,
     pub search: Option<Search>,
     pub link: Option<Link>,
+    /// The settings screen, while it is open.
+    pub panel: Option<Panel>,
     pub preedit: String,
     pub toast: Option<(String, Instant)>,
     pub blink_on: bool,
@@ -97,6 +109,8 @@ pub struct View {
     /// Ctrl key combination that is down, so that an IME passing it on again does not run it twice.
     held: Option<KeyCode>,
     mouse: PhysicalPosition<f64>,
+    /// Output has arrived since the last search. Searching once per frame keeps up with any amount of it.
+    search_stale: bool,
     selecting: bool,
     /// Mouse button that is down in a program that asked for the mouse.
     forwarded: Option<u8>,
@@ -126,6 +140,10 @@ fn claim_session(config: &Config) -> Option<(PathBuf, File)> {
     let mut options = OpenOptions::new();
     let lock = options.write(true).create(true).truncate(true).share_mode(0).open(folder.join("native.lock")).ok()?;
     Some((folder.join("session-native.json"), lock))
+}
+
+fn launches(config: &Config) -> Vec<Launch> {
+    config.profiles().iter().map(|name| config.resolve(Some(name)).launch).collect()
 }
 
 fn file_target(file: &Path, line: u32, column: u32) -> String {
@@ -160,6 +178,8 @@ impl View {
         let settings = config.resolve(options.profile.as_deref());
         let attributes = Window::default_attributes()
             .with_title(TITLE)
+            .with_window_icon(Icon::from_resource(ICON, None).ok())
+            .with_taskbar_icon(Icon::from_resource(ICON, None).ok())
             .with_visible(false)
             .with_decorations(false)
             .with_undecorated_shadow(true)
@@ -190,15 +210,19 @@ impl View {
             surface: softbuffer::Surface::new(&context, window.clone())?,
             fonts: build_fonts(&font_key),
             ui_fonts: ui_fonts(scale),
+            background: Background::default(),
+            icons: Icons::default(),
             window,
             tabs: Vec::new(),
             active: 0,
             profiles: config.profiles(),
+            launches: launches(&config),
             hover: Hit::Terminal,
             drag: None,
             renaming: None,
             search: None,
             link: None,
+            panel: None,
             preedit: String::new(),
             toast: None,
             blink_on: true,
@@ -218,6 +242,7 @@ impl View {
             modifiers: ModifiersState::empty(),
             held: None,
             mouse: PhysicalPosition::default(),
+            search_stale: false,
             selecting: false,
             forwarded: None,
             last_reported: Point::default(),
@@ -393,9 +418,15 @@ impl View {
             .filter_map(|(action, shortcut)| Some((Shortcut::parse(shortcut)?, action.clone())))
             .collect();
         self.use_fonts(&settings.appearance);
+        if let Err(error) = self.background.load(&settings.appearance.background_image) {
+            self.show_toast(error);
+        }
         self.apply_window_style();
         self.layout();
         self.tabs[self.active].watch_cursor();
+        if let Some(panel) = &mut self.panel {
+            panel.refresh(&self.config, &self.tabs[self.active].settings.profile);
+        }
     }
 
     fn close_tab(&mut self, index: usize) {
@@ -441,9 +472,11 @@ impl View {
 
     fn report(&mut self, settings: &Settings) {
         let mut messages = settings.errors.clone();
-        if bundled_name(&settings.appearance.font_family).is_none() {
-            messages
-                .push(format!("fontFamily \"{}\" is not bundled; using Monoplex KR", settings.appearance.font_family));
+        if !is_available(&settings.appearance.font_family) {
+            messages.push(format!(
+                "fontFamily \"{}\" is not installed; using the next one",
+                settings.appearance.font_family
+            ));
         }
         if !messages.is_empty() {
             self.show_toast(messages.join("\n"));
@@ -456,11 +489,15 @@ impl View {
     }
 
     pub fn reload_config(&mut self) {
-        if !self.config.reload() {
-            return;
+        if self.config.reload() {
+            self.apply_config();
         }
+    }
+
+    fn apply_config(&mut self) {
         self.toast = None;
         self.profiles = self.config.profiles();
+        self.launches = launches(&self.config);
         self.menu_open = false;
         let size = self.settings().window;
         for index in 0..self.tabs.len() {
@@ -537,7 +574,7 @@ impl View {
                 if index == self.active {
                     // Lines have moved, so what was found on them has too.
                     self.link = None;
-                    self.refresh_search();
+                    self.search_stale = true;
                     self.redraw();
                 }
             }
@@ -600,6 +637,10 @@ impl View {
     // Search
 
     fn open_search(&mut self) {
+        // Both are at the right side of the window.
+        if self.panel.is_some() {
+            self.toggle_panel();
+        }
         let search = self.search.get_or_insert_with(|| Search {
             input: TextInput::default(),
             focused: true,
@@ -656,10 +697,198 @@ impl View {
         self.redraw();
     }
 
+    // Settings screen
+
+    pub fn panel_focused(&self) -> bool {
+        self.panel.as_ref().is_some_and(|panel| panel.focused) && self.renaming.is_none()
+    }
+
+    pub fn panel_frame(&self) -> Frame {
+        let strip = self.strip();
+        let width = (PANEL_WIDTH * strip.scale).min(strip.width).round();
+        let top = strip.height();
+        let rect = Rect { x: strip.width - width, y: top, width, height: strip.window_height - top };
+        let (cell, line) = (self.ui_fonts.cell_width as f64, self.ui_fonts.cell_height as f64);
+        Frame { rect, scale: strip.scale, cell, line }
+    }
+
+    fn toggle_panel(&mut self) {
+        if self.panel.is_some() {
+            self.finish_field(false);
+            self.panel = None;
+        } else {
+            self.search = None;
+            self.panel = Some(Panel::open(&self.config, &self.settings().profile));
+        }
+        self.redraw();
+    }
+
+    fn finish_field(&mut self, keep_invalid: bool) {
+        if let Some(action) = self.panel.as_mut().and_then(|panel| panel.finish(keep_invalid)) {
+            self.perform(action);
+        }
+    }
+
+    fn click_panel(&mut self, part: Part) {
+        self.finish_field(false);
+        let Some(panel) = &mut self.panel else { return };
+        if let Part::Section(section) = part {
+            panel.show_section(section);
+            self.refresh_panel();
+        } else if let Some(action) = panel.click(part) {
+            self.perform(action);
+        }
+        self.redraw();
+    }
+
+    fn refresh_panel(&mut self) {
+        let profile = self.settings().profile.clone();
+        if let Some(panel) = &mut self.panel {
+            panel.refresh(&self.config, &profile);
+        }
+        self.redraw();
+    }
+
+    pub fn save(&mut self, path: &[String], value: Option<Value>) {
+        match self.config.change(path, value) {
+            Ok(()) => self.apply_config(),
+            Err(error) => self.show_toast(error),
+        }
+    }
+
+    fn perform(&mut self, action: Action) {
+        let Some(panel) = &mut self.panel else { return };
+        match action {
+            Action::Set(path, value) => self.save(&path, value),
+            Action::Scope(scope) => {
+                panel.set_scope(scope);
+                self.refresh_panel();
+            }
+            Action::Scheme(scheme) => {
+                panel.set_scheme(scheme);
+                self.refresh_panel();
+            }
+            Action::AddProfile => match panel.new_name(&self.config.profiles()) {
+                Ok(name) => self.save(&["profiles".into(), name], Some(json!({ "command": "pwsh.exe" }))),
+                Err(error) => self.show_toast(error.into()),
+            },
+            Action::AddScheme => match panel.new_name(&self.config.schemes()) {
+                Ok(name) => {
+                    let colors = self.config.scheme_colors(panel.scheme());
+                    panel.set_scheme(name.clone());
+                    self.save(&["colorSchemes".into(), name], Some(colors.into()));
+                }
+                Err(error) => self.show_toast(error.into()),
+            },
+            Action::SaveGrid => {
+                let tab = &self.tabs[self.active];
+                let size = json!({ "cols": tab.session.size().cols.clamp(40, 500), "rows": tab.visible.clamp(5, 200) });
+                self.save(&["window".into()], Some(size));
+            }
+            Action::PickFile(path, kind) => self.pick(path, move |owner| {
+                let filter = match kind {
+                    FileKind::Image => "그림\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0",
+                    FileKind::Icon => "아이콘\0*.ico;*.png;*.jpg;*.jpeg;*.exe\0",
+                };
+                win32::pick_file(owner, filter).map(Value::from)
+            }),
+            Action::PickColor(path, color) => self
+                .pick(path, move |owner| win32::pick_color(owner, color).map(|color| format!("#{color:06x}").into())),
+            Action::OpenFile => self.open_config(),
+            Action::Close => self.toggle_panel(),
+            Action::Nothing => (),
+        }
+    }
+
+    /// Shows a dialog of Windows. It runs on a thread of its own, so that the terminal keeps going.
+    fn pick(&self, path: KeyPath, dialog: impl FnOnce(isize) -> Option<Value> + Send + 'static) {
+        let owner = win32::handle(&self.window) as isize;
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Some(value) = dialog(owner) {
+                // Fails only while the app is closing.
+                let _ = proxy.send_event(AppEvent::Picked(path, value));
+            }
+        });
+    }
+
+    fn open_config(&mut self) {
+        if let Err(error) = Command::new("explorer.exe").arg(&self.config.file).spawn() {
+            self.show_toast(format!("could not open the config: {error}"));
+        }
+    }
+
+    /// Takes every key while the settings screen has the keyboard.
+    fn panel_key(&mut self, event: &KeyEvent) {
+        let mods = self.modifiers;
+        let frame = self.panel_frame();
+        let Some(panel) = &mut self.panel else { return };
+        let Some(editing) = &mut panel.editing else {
+            match event.logical_key {
+                Key::Named(NamedKey::Escape) if panel.list.is_some() => panel.list = None,
+                Key::Named(NamedKey::Escape) => self.panel = None,
+                Key::Named(NamedKey::Tab) => {
+                    panel.edit_next(if mods.shift_key() { -1 } else { 1 });
+                    panel.reveal(&frame);
+                }
+                Key::Named(NamedKey::PageDown) => panel.scroll(frame.rect.height / 2.0, &frame),
+                Key::Named(NamedKey::PageUp) => panel.scroll(-frame.rect.height / 2.0, &frame),
+                _ => (),
+            }
+            return self.redraw();
+        };
+        editing.invalid = false;
+        match &event.logical_key {
+            Key::Named(NamedKey::Escape) => panel.editing = None,
+            Key::Named(NamedKey::Enter) => self.finish_field(true),
+            Key::Named(NamedKey::Tab) => {
+                let item = editing.item;
+                self.finish_field(false);
+                if let Some(panel) = self.panel.as_mut().filter(|panel| item < panel.items.len()) {
+                    panel.edit(item);
+                    panel.edit_next(if mods.shift_key() { -1 } else { 1 });
+                    panel.reveal(&frame);
+                }
+            }
+            _ if event.physical_key == KeyCode::KeyA && mods == ModifiersState::CONTROL => editing.input.select_all(),
+            Key::Named(NamedKey::Space) => editing.input.insert(" "),
+            Key::Named(key) => {
+                if let Some(action) = panel.field_key(*key) {
+                    self.perform(action);
+                }
+            }
+            _ if mods.control_key() => (),
+            _ => editing.input.insert(event.text.as_deref().unwrap_or_default()),
+        }
+        self.redraw();
+    }
+
+    /// Returns whether the key was meant as a new shortcut.
+    fn record_shortcut(&mut self, code: Option<KeyCode>) -> bool {
+        let mods = self.modifiers;
+        let Some(panel) = self.panel.as_mut().filter(|panel| panel.focused) else { return false };
+        let (Some(index), Some(code)) = (panel.recording, code) else { return false };
+        let text = match code {
+            KeyCode::Escape => {
+                panel.recording = None;
+                self.redraw();
+                return true;
+            }
+            KeyCode::Backspace => Some(String::new()),
+            _ => shortcut_text(code, mods),
+        };
+        if let Some(text) = text {
+            panel.recording = None;
+            let path = panel.items[index].path.clone();
+            self.save(&path, Some(text.into()));
+        }
+        true
+    }
+
     // Links
 
     fn update_link(&mut self) {
-        let on_terminal = self.strip().hit(self.mouse.x, self.mouse.y) == Hit::Terminal;
+        let on_terminal = self.hit() == Hit::Terminal;
         let link = if self.modifiers.control_key() && on_terminal { self.link_at_mouse() } else { None };
         let cells = |link: &Option<Link>| link.as_ref().map(|link| link.cells.clone());
         if cells(&link) != cells(&self.link) {
@@ -724,6 +953,9 @@ impl View {
             input.insert(&text);
             return self.input_changed();
         }
+        if self.panel_focused() {
+            return;
+        }
         let bracketed = self.tabs[self.active].session.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
         self.send(keys::paste(&text, bracketed));
     }
@@ -750,15 +982,12 @@ impl View {
             "find" => self.open_search(),
             "minimize" => self.window.set_minimized(true),
             "newWindow" => self.open_window(),
-            // There is no settings screen yet, so both open the file.
-            "openSettings" | "openConfig" => {
-                if let Err(error) = Command::new("explorer.exe").arg(&self.config.file).spawn() {
-                    self.show_toast(format!("could not open the config: {error}"));
-                }
-            }
+            "openSettings" => self.toggle_panel(),
+            "openConfig" => self.open_config(),
             "copy" => self.copy(),
             "paste" => self.paste(),
-            _ => self.show_toast(format!("{action} is not available in this version yet")),
+            // Unknown names have been reported when the config was read.
+            _ => (),
         }
     }
 
@@ -796,11 +1025,13 @@ impl View {
     /// The text field that has the keyboard, if any.
     fn input(&mut self) -> Option<&mut TextInput> {
         let search = self.search.as_mut().filter(|search| search.focused).map(|search| &mut search.input);
-        self.renaming.as_mut().or(search)
+        let panel = self.panel.as_mut().filter(|panel| panel.focused);
+        let field = panel.and_then(|panel| panel.editing.as_mut()).map(|editing| &mut editing.input);
+        self.renaming.as_mut().or(field).or(search)
     }
 
     fn input_changed(&mut self) {
-        if self.renaming.is_none() {
+        if self.renaming.is_none() && !self.panel_focused() {
             self.find_typed();
         }
         self.redraw();
@@ -847,6 +1078,9 @@ impl View {
             }
             self.held = code;
         }
+        if self.record_shortcut(code) {
+            return;
+        }
         if self.menu_open && event.logical_key == Key::Named(NamedKey::Escape) {
             self.menu_open = false;
             return self.redraw();
@@ -867,6 +1101,9 @@ impl View {
                 return self.run(&action);
             }
         }
+        if self.panel_focused() {
+            return self.panel_key(&event);
+        }
         if self.type_text(&event) {
             return;
         }
@@ -886,11 +1123,13 @@ impl View {
             Ime::Preedit(text, _) => self.preedit = text,
             Ime::Commit(text) => {
                 self.preedit.clear();
+                let panel_focused = self.panel_focused();
                 match self.input() {
                     Some(input) => {
                         input.insert(&text);
                         self.input_changed();
                     }
+                    None if panel_focused => (),
                     None => self.send(text.into_bytes()),
                 }
             }
@@ -918,6 +1157,13 @@ impl View {
         self.wheel -= lines as f64;
         if lines == 0 {
             return;
+        }
+        if let Hit::Panel(_) = self.hit() {
+            let frame = self.panel_frame();
+            if let Some(panel) = &mut self.panel {
+                panel.scroll(-24.0 * frame.scale * lines as f64, &frame);
+            }
+            return self.redraw();
         }
         self.link = None;
         let session = &self.tabs[self.active].session;
@@ -974,7 +1220,7 @@ impl View {
     }
 
     fn press_other(&mut self, button: MouseButton) {
-        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        let hit = self.hit();
         match (button, hit) {
             (MouseButton::Middle, Hit::Tab(index) | Hit::TabClose(index)) => self.close_tab(index),
             (MouseButton::Middle, Hit::Terminal) => {
@@ -984,6 +1230,20 @@ impl View {
                 self.forward_press(2);
             }
             _ => (),
+        }
+    }
+
+    fn hit(&self) -> Hit {
+        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        let frame = self.panel_frame();
+        match &self.panel {
+            Some(panel)
+                if frame.rect.contains(self.mouse.x, self.mouse.y)
+                    && !matches!(hit, Hit::Edge(_) | Hit::MenuItem(_)) =>
+            {
+                Hit::Panel(panel.hit(self.mouse.x, self.mouse.y, &frame))
+            }
+            _ => hit,
         }
     }
 
@@ -1002,7 +1262,7 @@ impl View {
     }
 
     fn press(&mut self) {
-        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        let hit = self.hit();
         let near = |at: PhysicalPosition<f64>| (at.x - self.mouse.x).hypot(at.y - self.mouse.y) < DRAG_THRESHOLD;
         let double =
             self.last_press.is_some_and(|(time, last, at)| last == hit && time.elapsed() < DOUBLE_CLICK && near(at));
@@ -1010,6 +1270,14 @@ impl View {
         let menu_was_open = std::mem::take(&mut self.menu_open);
         if !(self.renaming.is_some() && hit == Hit::Tab(self.active)) {
             self.finish_renaming();
+        }
+        if let Some(panel) = &mut self.panel {
+            panel.focused = matches!(hit, Hit::Panel(_));
+            if !panel.focused {
+                panel.recording = None;
+                panel.list = None;
+                self.finish_field(false);
+            }
         }
         self.redraw();
         match hit {
@@ -1069,19 +1337,21 @@ impl View {
         self.selecting = false;
         self.drag = None;
         self.redraw();
-        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        let hit = self.hit();
         if self.last_press.is_none_or(|(_, pressed, _)| pressed != hit) {
             return;
         }
         match hit {
             Hit::TabClose(index) => self.close_tab(index),
             Hit::NewTab => self.open_tab(None),
+            Hit::Settings => self.toggle_panel(),
+            Hit::Panel(part) => self.click_panel(part),
             Hit::Minimize => self.window.set_minimized(true),
             Hit::Maximize => self.window.set_maximized(!self.window.is_maximized()),
             Hit::Close => self.done = true,
             _ => (),
         }
-        if matches!(hit, Hit::TabClose(_) | Hit::NewTab) {
+        if matches!(hit, Hit::TabClose(_) | Hit::NewTab | Hit::Settings | Hit::Panel(_)) {
             // Two quick clicks on these are two clicks, not a double click.
             self.last_press = None;
         }
@@ -1107,7 +1377,7 @@ impl View {
             }
             return;
         }
-        let hover = self.strip().hit(position.x, position.y);
+        let hover = self.hit();
         if self.forwarded.is_some() || hover == Hit::Terminal {
             self.forward_motion();
         }
@@ -1129,7 +1399,12 @@ impl View {
         }
         match event {
             WindowEvent::CloseRequested => self.done = true,
-            WindowEvent::RedrawRequested => return self.draw(),
+            WindowEvent::RedrawRequested => {
+                if std::mem::take(&mut self.search_stale) {
+                    self.refresh_search();
+                }
+                return self.draw();
+            }
             WindowEvent::Resized(_) => self.layout(),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.ui_fonts = ui_fonts(scale_factor);

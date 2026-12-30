@@ -6,13 +6,16 @@ mod canvas;
 mod config;
 mod crop;
 mod draw;
+mod draw_settings;
 mod font;
 mod input;
 mod keys;
 mod lines;
 mod links;
 mod options;
+mod picture;
 mod session;
+mod settings;
 mod strip;
 mod tab;
 mod tabs;
@@ -26,7 +29,8 @@ use winit::event_loop::EventLoop;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = options::parse(std::env::args().skip(1))?;
     if let Some(register) = options.register {
-        let done = if register { win32::register() } else { win32::unregister() }?;
+        let registration = win32::Registration::of_user()?;
+        let done = if register { registration.add() } else { registration.remove() }?;
         win32::show_message(&done, false);
         return Ok(());
     }
