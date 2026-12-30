@@ -1,0 +1,127 @@
+//! Turns key presses into the bytes a terminal program expects.
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey};
+
+/// Works on the physical key, so it holds while a Korean IME is on or has claimed the key.
+pub fn control_byte(code: KeyCode) -> Option<u8> {
+    use KeyCode::*;
+    const LETTERS: [KeyCode; 26] = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR,
+        KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    match code {
+        Space => Some(0),
+        BracketLeft => Some(0x1b),
+        Backslash => Some(0x1c),
+        BracketRight => Some(0x1d),
+        Slash => Some(0x1f),
+        _ => LETTERS.iter().position(|letter| *letter == code).map(|index| index as u8 + 1),
+    }
+}
+
+pub fn encode(
+    key: &Key,
+    code: Option<KeyCode>,
+    text: Option<&str>,
+    mods: ModifiersState,
+    app_cursor: bool,
+) -> Option<Vec<u8>> {
+    if let Key::Named(named) = key
+        && let Some(bytes) = encode_named(*named, mods, app_cursor)
+    {
+        return Some(bytes);
+    }
+    if mods.control_key() && !mods.alt_key() {
+        return code.and_then(control_byte).map(|byte| vec![byte]);
+    }
+    let text = text.filter(|text| !text.is_empty())?;
+    let mut bytes = Vec::new();
+    if mods.alt_key() && !mods.control_key() {
+        bytes.push(0x1b);
+    }
+    bytes.extend_from_slice(text.as_bytes());
+    Some(bytes)
+}
+
+fn encode_named(key: NamedKey, mods: ModifiersState, app_cursor: bool) -> Option<Vec<u8>> {
+    let modifier = 1 + mods.shift_key() as u8 + 2 * mods.alt_key() as u8 + 4 * mods.control_key() as u8;
+    let letter = |end: char, plain: &str| match modifier {
+        1 => format!("\x1b{plain}{end}"),
+        _ => format!("\x1b[1;{modifier}{end}"),
+    };
+    let tilde = |number: u8| match modifier {
+        1 => format!("\x1b[{number}~"),
+        _ => format!("\x1b[{number};{modifier}~"),
+    };
+    let cursor = if app_cursor { "O" } else { "[" };
+    let alt = if mods.alt_key() { "\x1b" } else { "" };
+    let sequence = match key {
+        NamedKey::Enter => format!("{alt}\r"),
+        NamedKey::Backspace => format!("{alt}{}", if mods.control_key() { '\x08' } else { '\x7f' }),
+        NamedKey::Tab if mods.shift_key() => "\x1b[Z".into(),
+        NamedKey::Tab => "\t".into(),
+        NamedKey::Escape => format!("{alt}\x1b"),
+        NamedKey::ArrowUp => letter('A', cursor),
+        NamedKey::ArrowDown => letter('B', cursor),
+        NamedKey::ArrowRight => letter('C', cursor),
+        NamedKey::ArrowLeft => letter('D', cursor),
+        NamedKey::Home => letter('H', cursor),
+        NamedKey::End => letter('F', cursor),
+        NamedKey::Insert => tilde(2),
+        NamedKey::Delete => tilde(3),
+        NamedKey::PageUp => tilde(5),
+        NamedKey::PageDown => tilde(6),
+        NamedKey::F1 => letter('P', "O"),
+        NamedKey::F2 => letter('Q', "O"),
+        NamedKey::F3 => letter('R', "O"),
+        NamedKey::F4 => letter('S', "O"),
+        NamedKey::F5 => tilde(15),
+        NamedKey::F6 => tilde(17),
+        NamedKey::F7 => tilde(18),
+        NamedKey::F8 => tilde(19),
+        NamedKey::F9 => tilde(20),
+        NamedKey::F10 => tilde(21),
+        NamedKey::F11 => tilde(23),
+        NamedKey::F12 => tilde(24),
+        _ => return None,
+    };
+    Some(sequence.into_bytes())
+}
+
+/// Pasted text must not be able to end the bracketed paste and run commands.
+pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes() } else { text.into_bytes() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CTRL: ModifiersState = ModifiersState::CONTROL;
+
+    #[test]
+    fn ctrl_c_works_whatever_the_ime_makes_of_the_key() {
+        for key in [Key::Character("c".into()), Key::Character("ㅊ".into()), Key::Named(NamedKey::Process)] {
+            assert_eq!(encode(&key, Some(KeyCode::KeyC), None, CTRL, false), Some(vec![3]));
+        }
+    }
+
+    #[test]
+    fn a_letter_claimed_by_the_ime_sends_nothing() {
+        let process = Key::Named(NamedKey::Process);
+        assert_eq!(encode(&process, Some(KeyCode::KeyC), None, ModifiersState::empty(), false), None);
+    }
+
+    #[test]
+    fn arrows_follow_the_cursor_mode_and_modifiers() {
+        let up = |mods, app| encode(&Key::Named(NamedKey::ArrowUp), None, None, mods, app).unwrap();
+        assert_eq!(up(ModifiersState::empty(), false), b"\x1b[A");
+        assert_eq!(up(ModifiersState::empty(), true), b"\x1bOA");
+        assert_eq!(up(CTRL, true), b"\x1b[1;5A");
+    }
+
+    #[test]
+    fn a_paste_cannot_break_out_of_its_brackets() {
+        assert_eq!(paste("a\r\nb\x1b[201~c", true), b"\x1b[200~a\rb[201~c\x1b[201~");
+    }
+}
