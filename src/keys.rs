@@ -93,9 +93,52 @@ pub fn paste(text: &str, bracketed: bool) -> Vec<u8> {
     if bracketed { format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes() } else { text.into_bytes() }
 }
 
+/// A shortcut from the config, such as "Ctrl+Shift+T". Keys other than letters and digits use the
+/// KeyboardEvent.code names, which winit shares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shortcut {
+    mods: ModifiersState,
+    code: String,
+}
+
+impl Shortcut {
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut mods = ModifiersState::empty();
+        let mut code = None;
+        for part in text.split('+').map(str::trim).filter(|part| !part.is_empty()) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" => mods |= ModifiersState::CONTROL,
+                "shift" => mods |= ModifiersState::SHIFT,
+                "alt" => mods |= ModifiersState::ALT,
+                "win" => mods |= ModifiersState::SUPER,
+                key if key.len() == 1 && key.as_bytes()[0].is_ascii_alphabetic() => {
+                    code = Some(format!("Key{}", key.to_ascii_uppercase()));
+                }
+                key if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() => code = Some(format!("Digit{key}")),
+                _ => code = Some(part.into()),
+            }
+        }
+        Some(Self { mods, code: code? })
+    }
+
+    pub fn matches(&self, code: KeyCode, mods: ModifiersState) -> bool {
+        self.mods == mods && self.code == format!("{code:?}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_match_exact_modifiers_and_named_keys() {
+        let shortcut = Shortcut::parse("Ctrl+Shift+H").unwrap();
+        assert!(shortcut.matches(KeyCode::KeyH, CTRL | ModifiersState::SHIFT));
+        assert!(!shortcut.matches(KeyCode::KeyH, CTRL));
+        assert!(Shortcut::parse("ctrl+Comma").unwrap().matches(KeyCode::Comma, CTRL));
+        assert!(Shortcut::parse("Ctrl+1").unwrap().matches(KeyCode::Digit1, CTRL));
+        assert_eq!(Shortcut::parse(""), None);
+    }
 
     const CTRL: ModifiersState = ModifiersState::CONTROL;
 

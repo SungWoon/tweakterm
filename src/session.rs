@@ -12,6 +12,9 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::Config;
 use alacritty_terminal::tty::{self, Options, Shell};
+use alacritty_terminal::vte::ansi::Processor;
+
+use crate::config::Launch;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Size {
@@ -35,8 +38,8 @@ impl Dimensions for Size {
 
 pub struct Session<L: EventListener + Clone + Send + 'static> {
     pub term: Arc<FairMutex<Term<L>>>,
-    sender: EventLoopSender,
-    thread: Option<JoinHandle<()>>,
+    /// Missing when the program could not be started.
+    shell: Option<(EventLoopSender, JoinHandle<()>)>,
     size: Size,
 }
 
@@ -61,35 +64,65 @@ fn window_size(size: Size, cell: (usize, usize)) -> WindowSize {
 }
 
 impl<L: EventListener + Clone + Send + 'static> Session<L> {
+    /// A program that cannot be started leaves a session that shows why.
     pub fn start(
-        command: &[String],
+        launch: &Launch,
         cwd: Option<PathBuf>,
+        config: Config,
         size: Size,
         cell: (usize, usize),
         listener: L,
-    ) -> std::io::Result<Self> {
-        let env = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "tweakterm")];
+    ) -> Self {
+        let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
+        let mut session = Self { term, shell: None, size };
+        match session.spawn(launch, cwd, cell, listener) {
+            Ok(shell) => session.shell = Some(shell),
+            Err(error) => session.print_failure(&format!("could not start {}: {error}", launch.command)),
+        }
+        session
+    }
+
+    fn spawn(
+        &self,
+        launch: &Launch,
+        cwd: Option<PathBuf>,
+        cell: (usize, usize),
+        listener: L,
+    ) -> std::io::Result<(EventLoopSender, JoinHandle<()>)> {
+        let own = [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "tweakterm")];
+        let mut env = HashMap::from(own.map(|(name, value)| (name.into(), value.into())));
+        env.extend(launch.env.clone());
         let options = Options {
-            shell: command.split_first().map(|(program, args)| Shell::new(program.clone(), args.to_vec())),
+            shell: Some(Shell::new(launch.command.clone(), launch.args.clone())),
             working_directory: cwd,
             drain_on_exit: true,
-            env: HashMap::from(env.map(|(name, value)| (name.into(), value.into()))),
+            env,
             escape_args: true,
         };
         accept_ctrl_c();
-        let pty = tty::new(&options, window_size(size, cell), 0)?;
-        let term = Arc::new(FairMutex::new(Term::new(Config::default(), &size, listener.clone())));
-        let events = EventLoop::new(term.clone(), listener, pty, true, false)?;
+        let pty = tty::new(&options, window_size(self.size, cell), 0)?;
+        let events = EventLoop::new(self.term.clone(), listener, pty, true, false)?;
         let sender = events.channel();
-        let thread = std::thread::spawn(move || drop(events.spawn().join()));
-        Ok(Self { term, sender, thread: Some(thread), size })
+        Ok((sender, std::thread::spawn(move || drop(events.spawn().join()))))
+    }
+
+    pub fn print_failure(&self, message: &str) {
+        let text = format!("\x1b[?25h\x1b[0m\r\n\x1b[31m[{message}]\x1b[0m\r\n");
+        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new()
+            .advance(&mut *self.term.lock(), text.as_bytes());
+    }
+
+    fn tell(&self, message: Msg) {
+        if let Some((sender, _)) = &self.shell {
+            // Fails only once the program is gone.
+            let _ = sender.send(message);
+        }
     }
 
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         let bytes = bytes.into();
         if !bytes.is_empty() {
-            // Fails only once the shell is gone.
-            let _ = self.sender.send(Msg::Input(bytes));
+            self.tell(Msg::Input(bytes));
         }
     }
 
@@ -99,7 +132,7 @@ impl<L: EventListener + Clone + Send + 'static> Session<L> {
         }
         self.size = size;
         self.term.lock().resize(size);
-        let _ = self.sender.send(Msg::Resize(window_size(size, cell)));
+        self.tell(Msg::Resize(window_size(size, cell)));
     }
 
     pub fn size(&self) -> Size {
@@ -110,8 +143,8 @@ impl<L: EventListener + Clone + Send + 'static> Session<L> {
 impl<L: EventListener + Clone + Send + 'static> Drop for Session<L> {
     // Closing the pseudo console ends the programs in it, so wait for that before the process exits.
     fn drop(&mut self) {
-        let _ = self.sender.send(Msg::Shutdown);
-        if let Some(thread) = self.thread.take() {
+        self.tell(Msg::Shutdown);
+        if let Some((_, thread)) = self.shell.take() {
             let _ = thread.join();
         }
     }
@@ -127,6 +160,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[derive(Clone)]
+    struct Silent;
+
+    impl EventListener for Silent {}
+
+    #[derive(Clone)]
     struct Replies(Arc<Mutex<Sender<String>>>);
 
     impl EventListener for Replies {
@@ -140,9 +178,15 @@ mod tests {
     #[test]
     fn a_shell_shows_hangul_and_ctrl_c_stops_a_program() {
         let (sender, replies) = channel();
-        let command = ["cmd.exe", "/q", "/k", "chcp 65001 >nul"].map(String::from);
+        let launch = Launch {
+            command: "cmd.exe".into(),
+            args: ["/q", "/k", "chcp 65001 >nul"].map(String::from).into(),
+            cwd: String::new(),
+            env: HashMap::from([("FROM_PROFILE".into(), "yes".into())]),
+        };
         let size = Size { cols: 80, rows: 24 };
-        let session = Session::start(&command, None, size, (8, 16), Replies(Arc::new(Mutex::new(sender)))).unwrap();
+        let listener = Replies(Arc::new(Mutex::new(sender)));
+        let session = Session::start(&launch, None, Config::default(), size, (8, 16), listener);
         let screen = || {
             let term = session.term.lock();
             term.bounds_to_string(Point::new(Line(0), Column(0)), Point::new(Line(23), Column(79)))
@@ -158,13 +202,24 @@ mod tests {
             }
         };
         wait_for("prompt", &|text| text.contains('>'));
-        session.write("echo 한글-%TERM_PROGRAM%\r".as_bytes());
-        wait_for("hangul", &|text| text.contains("한글-tweakterm"));
+        session.write("echo 한글-%TERM_PROGRAM%-%FROM_PROFILE%\r".as_bytes());
+        wait_for("hangul", &|text| text.contains("한글-tweakterm-yes"));
         session.write("ping -t 127.0.0.1\r".as_bytes());
         wait_for("ping", &|text| text.contains("127.0.0.1:"));
         session.write(vec![3]);
         wait_for("stop", &|text| text.contains("^C") || text.contains("Control-C"));
         session.write("echo done-%OS%\r".as_bytes());
         wait_for("next command", &|text| text.contains("done-Windows_NT"));
+    }
+
+    #[test]
+    fn a_missing_program_is_reported_in_the_terminal() {
+        let launch =
+            Launch { command: "no-such-program.exe".into(), args: vec![], cwd: String::new(), env: HashMap::new() };
+        let size = Size { cols: 80, rows: 5 };
+        let session = Session::start(&launch, None, Config::default(), size, (8, 16), Silent);
+        let text =
+            session.term.lock().bounds_to_string(Point::new(Line(0), Column(0)), Point::new(Line(4), Column(79)));
+        assert!(text.contains("could not start no-such-program.exe"), "{text}");
     }
 }

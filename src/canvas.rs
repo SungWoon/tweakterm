@@ -1,4 +1,6 @@
 //! Drawing into a window buffer of 0RGB pixels.
+use unicode_width::UnicodeWidthChar;
+
 use crate::font::Fonts;
 use crate::theme::blend;
 
@@ -8,7 +10,41 @@ pub struct Canvas<'a> {
     pub height: usize,
 }
 
+/// Number of cells a character takes.
+pub fn cells(character: char) -> usize {
+    character.width().unwrap_or(0)
+}
+
+/// Shortens the text to `limit` cells, with an ellipsis where it was cut.
+pub fn fit(text: &str, limit: usize) -> String {
+    if text.chars().map(cells).sum::<usize>() <= limit {
+        return text.into();
+    }
+    let mut used = 1;
+    let kept = text.chars().take_while(|character| {
+        used += cells(*character);
+        used <= limit
+    });
+    kept.chain((limit > 0).then_some('…')).collect()
+}
+
 impl Canvas<'_> {
+    /// Returns where the text ends.
+    pub fn text(&mut self, fonts: &mut Fonts, mut x: usize, y: usize, text: &str, color: u32) -> usize {
+        for character in text.chars() {
+            self.character(fonts, x, y, character, false, color);
+            x += cells(character) * fonts.cell_width;
+        }
+        x
+    }
+
+    pub fn outline(&mut self, x: usize, y: usize, width: usize, height: usize, line: usize, color: u32) {
+        self.rect(x, y, width, line, color);
+        self.rect(x, y + height - line, width, line, color);
+        self.rect(x, y, line, height, color);
+        self.rect(x + width - line, y, line, height, color);
+    }
+
     pub fn rect(&mut self, x: usize, y: usize, width: usize, height: usize, color: u32) {
         let right = (x + width).min(self.width);
         for row in y..(y + height).min(self.height) {
@@ -81,5 +117,17 @@ impl Canvas<'_> {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_titles_are_cut_by_cells() {
+        assert_eq!(fit("pwsh", 4), "pwsh");
+        assert_eq!(fit("한글 제목", 6), "한글 …");
+        assert_eq!(fit("abc", 0), "");
     }
 }

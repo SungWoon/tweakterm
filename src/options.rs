@@ -1,37 +1,31 @@
 use std::path::PathBuf;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Options {
-    pub hide_top: usize,
-    pub hide_bottom: usize,
-    pub font_size: f32,
+    pub profile: Option<String>,
     pub cwd: Option<PathBuf>,
-    pub command: Vec<String>,
+    pub default_cwd: Option<PathBuf>,
+    pub config: Option<PathBuf>,
 }
 
-/// Everything after the options is the command to run.
-pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
-    let mut args = args.peekable();
-    let mut options = Options {
-        hide_top: 0,
-        hide_bottom: 0,
-        font_size: 14.0,
-        cwd: None,
-        command: vec!["pwsh.exe".into(), "-NoLogo".into()],
-    };
-    while let Some(name) = args.next_if(|arg| arg.starts_with("--")) {
-        let value = args.next().ok_or(format!("{name} needs a value"))?;
-        let invalid = |_| format!("{name}: {value} is not valid");
+impl Options {
+    /// Without either option the previous tabs come back and nothing else is opened.
+    pub fn asks_for_tab(&self) -> bool {
+        self.profile.is_some() || self.cwd.is_some()
+    }
+}
+
+pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
+    let mut options = Options::default();
+    while let Some(name) = args.next() {
+        let mut value = || args.next().ok_or(format!("{name} needs a value"));
         match name.as_str() {
-            "--hide-top" => options.hide_top = value.parse::<u8>().map_err(invalid)?.into(),
-            "--hide-bottom" => options.hide_bottom = value.parse::<u8>().map_err(invalid)?.into(),
-            "--font-size" => options.font_size = value.parse::<u8>().map_err(invalid)?.clamp(6, 72).into(),
-            "--cwd" => options.cwd = Some(value.into()),
+            "--profile" | "-p" => options.profile = Some(value()?),
+            "--cwd" => options.cwd = Some(value()?.into()),
+            "--default-cwd" => options.default_cwd = Some(value()?.into()),
+            "--config" => options.config = Some(value()?.into()),
             _ => return Err(format!("unknown option {name}")),
         }
-    }
-    if args.peek().is_some() {
-        options.command = args.collect();
     }
     Ok(options)
 }
@@ -40,12 +34,16 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
 mod tests {
     use super::*;
 
+    fn parsed(args: &[&str]) -> Result<Options, String> {
+        parse(args.iter().map(|arg| arg.to_string()))
+    }
+
     #[test]
-    fn options_come_before_the_command() {
-        let args = ["--hide-bottom", "2", "claude.exe", "--resume"].map(String::from);
-        let options = parse(args.into_iter()).unwrap();
-        assert_eq!(options.hide_bottom, 2);
-        assert_eq!(options.command, ["claude.exe", "--resume"]);
-        assert!(parse(["--hide-top", "x"].map(String::from).into_iter()).is_err());
+    fn only_an_explicit_folder_or_profile_asks_for_a_tab() {
+        assert!(!parsed(&[]).unwrap().asks_for_tab());
+        assert!(!parsed(&["--default-cwd", "C:\\home"]).unwrap().asks_for_tab());
+        assert!(parsed(&["-p", "claude"]).unwrap().asks_for_tab());
+        assert!(parsed(&["--cwd"]).is_err());
+        assert!(parsed(&["--nope", "1"]).is_err());
     }
 }

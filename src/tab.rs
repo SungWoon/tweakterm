@@ -1,0 +1,211 @@
+//! One tab: a session with its settings and the rows of it that are shown.
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::{Event, EventListener};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::term::{Config, TermMode};
+use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
+use winit::event_loop::EventLoopProxy;
+
+use crate::config::{self, Settings};
+use crate::crop::{bottom_below_cursor, first_visible_row};
+use crate::session::{Session, Size};
+use crate::tabs::SavedTab;
+use crate::theme::Theme;
+use crate::title::{folder_from_prompt, is_executable_path, plain_title};
+
+const SETTLE: Duration = Duration::from_millis(150);
+
+#[derive(Debug)]
+pub enum AppEvent {
+    Terminal(u64, Event),
+    ConfigChanged,
+}
+
+#[derive(Clone)]
+pub struct Listener {
+    id: u64,
+    proxy: EventLoopProxy<AppEvent>,
+}
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        // Fails only while the app is closing.
+        let _ = self.proxy.send_event(AppEvent::Terminal(self.id, event));
+    }
+}
+
+pub struct Tab {
+    pub id: u64,
+    pub settings: Settings,
+    pub theme: Theme,
+    pub session: Session<Listener>,
+    pub exited: bool,
+    /// Rows of the terminal that fit in the window.
+    pub visible: usize,
+    pub settle_at: Option<Instant>,
+    cwd: String,
+    program_title: String,
+    custom_title: String,
+    hiding: bool,
+    /// Rows hidden at the bottom right now; fewer than asked for while the cursor is in them.
+    bottom: usize,
+    revealed_row: Option<usize>,
+    cursor_state: Option<(usize, i32, usize, bool)>,
+}
+
+fn terminal_config(settings: &Settings) -> Config {
+    let appearance = &settings.appearance;
+    let shape = match appearance.cursor_style {
+        config::CursorStyle::Bar => CursorShape::Beam,
+        config::CursorStyle::Block => CursorShape::Block,
+        config::CursorStyle::Underline => CursorShape::Underline,
+    };
+    Config {
+        scrolling_history: appearance.scrollback as usize,
+        default_cursor_style: CursorStyle { shape, blinking: appearance.cursor_blink },
+        ..Config::default()
+    }
+}
+
+impl Tab {
+    pub fn open(
+        id: u64,
+        saved: SavedTab,
+        settings: Settings,
+        size: Size,
+        cell: (usize, usize),
+        proxy: EventLoopProxy<AppEvent>,
+    ) -> Self {
+        let cwd = if settings.launch.cwd.is_empty() { saved.cwd } else { settings.launch.cwd.clone() };
+        let folder = Some(PathBuf::from(&cwd)).filter(|folder| folder.is_dir()).or_else(std::env::home_dir);
+        let listener = Listener { id, proxy };
+        let session = Session::start(&settings.launch, folder, terminal_config(&settings), size, cell, listener);
+        Self {
+            id,
+            theme: Theme::new(&settings.colors),
+            session,
+            exited: false,
+            visible: size.rows,
+            settle_at: None,
+            cwd,
+            program_title: settings.profile.clone(),
+            custom_title: saved.name,
+            hiding: true,
+            bottom: settings.appearance.hide_bottom,
+            revealed_row: None,
+            cursor_state: None,
+            settings,
+        }
+    }
+
+    pub fn apply(&mut self, settings: Settings) {
+        self.theme = Theme::new(&settings.colors);
+        self.session.term.lock().set_options(terminal_config(&settings));
+        self.settings = settings;
+        self.reset_crop();
+    }
+
+    pub fn title(&self) -> String {
+        [&self.custom_title, &self.program_title]
+            .into_iter()
+            .map(|title| plain_title(title))
+            .find(|title| !title.is_empty())
+            .unwrap_or_else(|| self.settings.profile.clone())
+    }
+
+    /// An empty name goes back to the title set by the program.
+    pub fn rename(&mut self, name: &str) {
+        self.custom_title = name.trim().into();
+    }
+
+    pub fn set_program_title(&mut self, title: Option<String>) {
+        let title = title.filter(|title| !title.is_empty() && !is_executable_path(title));
+        self.program_title = title.unwrap_or_else(|| self.settings.profile.clone());
+    }
+
+    /// What it takes to open this tab again.
+    pub fn saved(&mut self) -> SavedTab {
+        // Full-screen programs hide the prompt, so the last known folder is kept.
+        if let Some(folder) = self.prompt_folder() {
+            self.cwd = folder;
+        }
+        SavedTab { profile: self.settings.profile.clone(), name: self.custom_title.clone(), cwd: self.cwd.clone() }
+    }
+
+    fn prompt_folder(&self) -> Option<String> {
+        let term = self.session.term.lock();
+        if term.mode().contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let last = Column(term.columns() - 1);
+        (term.topmost_line().0..=term.grid().cursor.point.line.0).rev().find_map(|row| {
+            // Skip most rows without copying their text: a prompt starts with "(", "P" or a drive.
+            let line = Line(row);
+            let start = term.grid()[line][Column(0)].c;
+            if start != '(' && !start.is_ascii_alphabetic() {
+                return None;
+            }
+            let text = term.bounds_to_string(Point::new(line, Column(0)), Point::new(line, last));
+            folder_from_prompt(&text).filter(|folder| Path::new(folder).is_dir()).map(Into::into)
+        })
+    }
+
+    pub fn hidden(&self) -> (usize, usize) {
+        let appearance = &self.settings.appearance;
+        if self.hiding { (appearance.hide_top, appearance.hide_bottom) } else { (0, 0) }
+    }
+
+    /// Rows to add at the top and bottom of the ones that fit in the window.
+    pub fn extra_rows(&self) -> (usize, usize) {
+        (self.hidden().0, self.bottom)
+    }
+
+    pub fn toggle_hiding(&mut self) {
+        self.hiding = !self.hiding;
+        self.reset_crop();
+    }
+
+    fn reset_crop(&mut self) {
+        self.bottom = self.hidden().1;
+        self.revealed_row = None;
+        self.cursor_state = None;
+        self.watch_cursor();
+    }
+
+    /// Programs move the cursor around while repainting; only react once it has stayed in place.
+    pub fn watch_cursor(&mut self) {
+        let term = self.session.term.lock();
+        let shown = term.mode().contains(TermMode::SHOW_CURSOR);
+        let state = (term.screen_lines(), term.grid().cursor.point.line.0, term.grid().display_offset(), shown);
+        drop(term);
+        if self.cursor_state != Some(state) {
+            self.cursor_state = Some(state);
+            self.settle_at = Some(Instant::now() + SETTLE);
+        }
+    }
+
+    pub fn keep_cursor_visible(&mut self) {
+        self.settle_at = None;
+        let Some((rows, line, offset, shown)) = self.cursor_state else { return };
+        let follow = self.settings.appearance.reveal_cursor && shown && offset == 0;
+        self.revealed_row = follow.then_some(line.max(0) as usize);
+        if let Some(row) = self.revealed_row {
+            self.bottom = bottom_below_cursor(self.hidden().1, rows, row);
+        }
+    }
+
+    /// First row of the terminal screen that is drawn.
+    pub fn first_row(&self) -> usize {
+        let term = self.session.term.lock();
+        let (offset, history) = (term.grid().display_offset(), term.history_size());
+        let revealed = if offset == 0 { self.revealed_row } else { None };
+        first_visible_row(self.hidden().0, revealed, history > 0 && offset == history)
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.session.term.lock().selection.as_ref().is_some_and(|selection| !selection.is_empty())
+    }
+}

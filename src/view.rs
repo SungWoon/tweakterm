@@ -1,0 +1,904 @@
+//! The window: its tabs, and what mouse and keyboard do to them.
+use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::rc::Rc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::{Event as TermEvent, WindowSize};
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::TermMode;
+use alacritty_terminal::vte::ansi::Rgb;
+use arboard::Clipboard;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+use winit::platform::windows::WindowAttributesExtWindows;
+use winit::window::{CursorIcon, Window};
+
+use crate::config::{Appearance, Config, Settings};
+use crate::crop::measure_rows;
+use crate::font::{Fonts, bundled_name};
+use crate::keys::{self, Shortcut};
+use crate::options::Options;
+use crate::session::Size;
+use crate::strip::{Hit, Strip};
+use crate::tab::{AppEvent, Tab};
+use crate::tabs::{self, SavedTab, SavedWindow};
+use crate::win32;
+
+const TITLE: &str = "tweakterm";
+const UI_FONT_SIZE: f64 = 12.0;
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+const BLINK: Duration = Duration::from_millis(530);
+const TOAST: Duration = Duration::from_secs(8);
+const DRAG_THRESHOLD: f64 = 5.0;
+
+pub struct Drag {
+    pub id: u64,
+    pub moving: bool,
+    start: f64,
+}
+
+pub struct View {
+    pub window: Rc<Window>,
+    pub surface: softbuffer::Surface<Rc<Window>, Rc<Window>>,
+    pub fonts: Fonts,
+    pub ui_fonts: Fonts,
+    pub tabs: Vec<Tab>,
+    pub active: usize,
+    pub profiles: Vec<String>,
+    pub hover: Hit,
+    pub drag: Option<Drag>,
+    /// The new name of the active tab while it is being typed.
+    pub renaming: Option<String>,
+    pub preedit: String,
+    pub toast: Option<(String, Instant)>,
+    pub blink_on: bool,
+    pub focused: bool,
+    /// The last tab is gone or the window was asked to close.
+    pub done: bool,
+    config: Config,
+    config_option: Option<PathBuf>,
+    proxy: EventLoopProxy<AppEvent>,
+    font_key: (String, f32, f32, f64),
+    shortcuts: Vec<(Shortcut, String)>,
+    /// Where the tabs are remembered; only the first running copy of the app does so.
+    session_file: Option<(PathBuf, File)>,
+    saved: Option<SavedWindow>,
+    start_cwd: String,
+    next_id: u64,
+    closing: Vec<JoinHandle<()>>,
+    clipboard: Option<Clipboard>,
+    modifiers: ModifiersState,
+    /// Ctrl key combination that is down, so that an IME passing it on again does not run it twice.
+    held: Option<KeyCode>,
+    mouse: PhysicalPosition<f64>,
+    selecting: bool,
+    last_press: Option<(Instant, Hit, PhysicalPosition<f64>)>,
+    wheel: f64,
+    menu_open: bool,
+    title_bar_override: Option<bool>,
+    next_blink: Instant,
+}
+
+fn font_key(appearance: &Appearance, scale: f64) -> (String, f32, f32, f64) {
+    (appearance.font_family.clone(), appearance.font_size, appearance.line_height, scale)
+}
+
+fn build_fonts((family, size, line_height, scale): &(String, f32, f32, f64)) -> Fonts {
+    Fonts::new(family, size * *scale as f32, *line_height)
+}
+
+fn ui_fonts(scale: f64) -> Fonts {
+    Fonts::new("Monoplex KR", (UI_FONT_SIZE * scale) as f32, 1.0).with_icons()
+}
+
+/// Held open for as long as the app runs; a second copy cannot open it.
+fn claim_session(config: &Config) -> Option<(PathBuf, File)> {
+    let folder = config.file.parent()?;
+    let mut options = OpenOptions::new();
+    let lock = options.write(true).create(true).truncate(true).share_mode(0).open(folder.join("native.lock")).ok()?;
+    Some((folder.join("session-native.json"), lock))
+}
+
+impl View {
+    pub fn open(
+        event_loop: &ActiveEventLoop,
+        options: Options,
+        config: Config,
+        proxy: EventLoopProxy<AppEvent>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let settings = config.resolve(options.profile.as_deref());
+        let attributes = Window::default_attributes()
+            .with_title(TITLE)
+            .with_visible(false)
+            .with_decorations(false)
+            .with_undecorated_shadow(true)
+            .with_min_inner_size(PhysicalSize::new(300, 120));
+        let window = Rc::new(event_loop.create_window(attributes)?);
+        window.set_ime_allowed(true);
+        let scale = window.scale_factor();
+        let font_key = font_key(&settings.appearance, scale);
+        let context = softbuffer::Context::new(window.clone())?;
+
+        let asks_for_tab = options.asks_for_tab();
+        let start = options.cwd.or(options.default_cwd).map_or_else(std::env::current_dir, std::path::absolute)?;
+        // cmd files pass "folder\." because a quote after a backslash would be taken literally.
+        let start_cwd = start.components().collect::<PathBuf>().to_string_lossy().into_owned();
+        let session_file = claim_session(&config);
+        let wanted = SavedTab { profile: settings.profile.clone(), name: String::new(), cwd: start_cwd.clone() };
+        let restored = session_file
+            .as_ref()
+            .filter(|_| settings.restore_tabs)
+            .and_then(|(file, _)| tabs::load(file, &config.profiles()));
+        let first = match restored {
+            Some(saved) if asks_for_tab => tabs::with_requested(saved, wanted),
+            Some(saved) => saved,
+            None => SavedWindow { tabs: vec![wanted], active: 0 },
+        };
+
+        let mut view = Self {
+            surface: softbuffer::Surface::new(&context, window.clone())?,
+            fonts: build_fonts(&font_key),
+            ui_fonts: ui_fonts(scale),
+            window,
+            tabs: Vec::new(),
+            active: 0,
+            profiles: config.profiles(),
+            hover: Hit::Terminal,
+            drag: None,
+            renaming: None,
+            preedit: String::new(),
+            toast: None,
+            blink_on: true,
+            focused: true,
+            done: false,
+            config,
+            config_option: options.config,
+            proxy,
+            font_key,
+            shortcuts: Vec::new(),
+            session_file,
+            saved: None,
+            start_cwd,
+            next_id: 0,
+            closing: Vec::new(),
+            clipboard: Clipboard::new().ok(),
+            modifiers: ModifiersState::empty(),
+            held: None,
+            mouse: PhysicalPosition::default(),
+            selecting: false,
+            last_press: None,
+            wheel: 0.0,
+            menu_open: false,
+            title_bar_override: None,
+            next_blink: Instant::now() + BLINK,
+        };
+        view.fit_window(&settings);
+        for tab in first.tabs {
+            view.add_tab(tab);
+        }
+        view.activate(first.active);
+        view.window.set_visible(true);
+        view.apply_window_style();
+        Ok(view)
+    }
+
+    /// Ends every program and waits until they are gone.
+    pub fn close(mut self) {
+        self.save_session();
+        self.window.set_visible(false);
+        for tab in std::mem::take(&mut self.tabs) {
+            self.closing.push(std::thread::spawn(move || drop(tab.session)));
+        }
+        for thread in self.closing.drain(..) {
+            let _ = thread.join();
+        }
+    }
+
+    // Layout
+
+    fn settings(&self) -> &Settings {
+        &self.tabs[self.active].settings
+    }
+
+    fn title_bar_shown(&self) -> bool {
+        self.title_bar_override
+            .unwrap_or_else(|| self.tabs.get(self.active).is_none_or(|tab| tab.settings.appearance.title_bar))
+    }
+
+    pub fn strip(&self) -> Strip {
+        let size = self.window.inner_size();
+        Strip {
+            scale: self.window.scale_factor(),
+            width: size.width as f64,
+            window_height: size.height as f64,
+            tabs: self.tabs.len(),
+            shown: self.title_bar_shown(),
+            padding: self.tabs.get(self.active).map_or(0.0, |tab| tab.settings.appearance.padding),
+            maximized: self.window.is_maximized(),
+            menu: self.menu_open.then_some(self.profiles.len()),
+        }
+    }
+
+    /// Room for the terminal, without the title bar and the padding.
+    fn stage(&self, appearance: &Appearance) -> (usize, usize) {
+        let size = self.window.inner_size();
+        let padding = 2 * (appearance.padding * self.window.scale_factor()).round() as usize;
+        let bar = self.strip().height() as usize;
+        ((size.width as usize).saturating_sub(padding), (size.height as usize).saturating_sub(padding + bar))
+    }
+
+    fn grid(&self, appearance: &Appearance, (hide_top, hide_bottom): (usize, usize)) -> (Size, usize) {
+        let (width, height) = self.stage(appearance);
+        let rows = measure_rows(height, self.fonts.cell_height, hide_top, hide_bottom);
+        (Size { cols: (width / self.fonts.cell_width).max(2), rows: rows.total }, rows.visible)
+    }
+
+    /// Cells rarely fill the window exactly; split the rest evenly between the sides.
+    pub fn origin(&self) -> (usize, usize) {
+        let Some(tab) = self.tabs.get(self.active) else { return (0, 0) };
+        let (width, height) = self.stage(&tab.settings.appearance);
+        let padding = (tab.settings.appearance.padding * self.window.scale_factor()).round() as usize;
+        let used = (tab.session.size().cols * self.fonts.cell_width, tab.visible * self.fonts.cell_height);
+        (
+            padding + width.saturating_sub(used.0) / 2,
+            self.strip().height() as usize + padding + height.saturating_sub(used.1) / 2,
+        )
+    }
+
+    fn cell(&self) -> (usize, usize) {
+        (self.fonts.cell_width, self.fonts.cell_height)
+    }
+
+    fn layout(&mut self) {
+        let size = self.window.inner_size();
+        let Some(tab) = self.tabs.get(self.active) else { return };
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let (size, visible) = self.grid(&tab.settings.appearance, tab.extra_rows());
+        let cell = self.cell();
+        let tab = &mut self.tabs[self.active];
+        tab.visible = visible;
+        tab.session.resize(size, cell);
+        self.window.request_redraw();
+    }
+
+    fn fit_window(&mut self, settings: &Settings) {
+        if self.window.is_maximized() {
+            return;
+        }
+        let scale = self.window.scale_factor();
+        let padding = 2.0 * (settings.appearance.padding * scale).round();
+        let bar = Strip { shown: settings.appearance.title_bar, ..self.strip() }.height();
+        let mut size = PhysicalSize::new(
+            (settings.window.cols * self.fonts.cell_width) as f64 + padding,
+            (settings.window.rows * self.fonts.cell_height) as f64 + padding + bar,
+        );
+        if let Some(monitor) = self.window.current_monitor() {
+            size.width = size.width.min(monitor.size().width as f64);
+            size.height = size.height.min(monitor.size().height as f64);
+        }
+        let _ = self.window.request_inner_size(size);
+    }
+
+    fn use_fonts(&mut self, appearance: &Appearance) {
+        let key = font_key(appearance, self.window.scale_factor());
+        if key != self.font_key {
+            self.fonts = build_fonts(&key);
+            self.font_key = key;
+        }
+    }
+
+    fn apply_window_style(&self) {
+        win32::set_opacity(&self.window, self.settings().appearance.opacity);
+    }
+
+    fn redraw(&self) {
+        self.window.request_redraw();
+    }
+
+    // Tabs
+
+    fn add_tab(&mut self, saved: SavedTab) {
+        let settings = self.config.resolve(Some(&saved.profile));
+        self.report(&settings);
+        self.use_fonts(&settings.appearance);
+        let hidden = (settings.appearance.hide_top, settings.appearance.hide_bottom);
+        let (size, visible) = self.grid(&settings.appearance, hidden);
+        let mut tab = Tab::open(self.next_id, saved, settings, size, self.cell(), self.proxy.clone());
+        tab.visible = visible;
+        self.next_id += 1;
+        self.tabs.push(tab);
+        self.activate(self.tabs.len() - 1);
+    }
+
+    fn open_tab(&mut self, profile: Option<&str>) {
+        let profile = profile.unwrap_or(&self.settings().profile).to_owned();
+        self.add_tab(SavedTab { profile, name: String::new(), cwd: self.start_cwd.clone() });
+        self.save_session();
+    }
+
+    fn activate(&mut self, index: usize) {
+        self.renaming = None;
+        self.selecting = false;
+        self.active = index.min(self.tabs.len() - 1);
+        self.use_active_settings();
+        self.save_session();
+    }
+
+    fn use_active_settings(&mut self) {
+        let settings = self.settings().clone();
+        self.shortcuts = settings
+            .keys
+            .iter()
+            .filter_map(|(action, shortcut)| Some((Shortcut::parse(shortcut)?, action.clone())))
+            .collect();
+        self.use_fonts(&settings.appearance);
+        self.apply_window_style();
+        self.layout();
+        self.tabs[self.active].watch_cursor();
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        let tab = self.tabs.remove(index);
+        // Programs may take a moment to end, and the window should not freeze for that long.
+        self.closing.retain(|thread| !thread.is_finished());
+        self.closing.push(std::thread::spawn(move || drop(tab.session)));
+        if self.tabs.is_empty() {
+            // Tabs that were closed one by one do not come back.
+            self.save_session();
+            self.done = true;
+            return;
+        }
+        self.activate(tabs::index_after_close(self.active, index, self.tabs.len()));
+    }
+
+    fn move_tab(&mut self, from: usize, to: usize) {
+        let to = to.min(self.tabs.len() - 1);
+        if from == to {
+            return;
+        }
+        let active = self.tabs[self.active].id;
+        let tab = self.tabs.remove(from);
+        self.tabs.insert(to, tab);
+        self.active = self.tabs.iter().position(|tab| tab.id == active).unwrap_or(0);
+        self.save_session();
+        self.redraw();
+    }
+
+    fn save_session(&mut self) {
+        let Some((file, _)) = &self.session_file else { return };
+        if self.tabs.first().is_some_and(|tab| !tab.settings.restore_tabs) {
+            return;
+        }
+        let saved = SavedWindow { tabs: self.tabs.iter_mut().map(Tab::saved).collect(), active: self.active };
+        if self.saved.as_ref() == Some(&saved) {
+            return;
+        }
+        // Losing the tab list is not worth interrupting anyone for.
+        let _ = serde_json::to_vec_pretty(&saved).map(|text| std::fs::write(file, text));
+        self.saved = Some(saved);
+    }
+
+    fn report(&mut self, settings: &Settings) {
+        let mut messages = settings.errors.clone();
+        if bundled_name(&settings.appearance.font_family).is_none() {
+            messages
+                .push(format!("fontFamily \"{}\" is not bundled; using Monoplex KR", settings.appearance.font_family));
+        }
+        if !messages.is_empty() {
+            self.show_toast(messages.join("\n"));
+        }
+    }
+
+    fn show_toast(&mut self, message: String) {
+        self.toast = Some((message, Instant::now() + TOAST));
+        self.redraw();
+    }
+
+    pub fn reload_config(&mut self) {
+        if !self.config.reload() {
+            return;
+        }
+        self.toast = None;
+        self.profiles = self.config.profiles();
+        self.menu_open = false;
+        let size = self.settings().window;
+        for index in 0..self.tabs.len() {
+            // A tab outlives its deleted profile and keeps the last settings.
+            let profile = self.tabs[index].settings.profile.clone();
+            if self.profiles.contains(&profile) {
+                let settings = self.config.resolve(Some(&profile));
+                if index == self.active {
+                    self.report(&settings);
+                }
+                self.tabs[index].apply(settings);
+            }
+        }
+        self.title_bar_override = None;
+        self.use_active_settings();
+        if self.settings().window != size {
+            let settings = self.settings().clone();
+            self.fit_window(&settings);
+        }
+    }
+
+    // Timers
+
+    pub fn run_timers(&mut self) {
+        let now = Instant::now();
+        for index in 0..self.tabs.len() {
+            if self.tabs[index].settle_at.is_some_and(|at| at <= now) {
+                self.tabs[index].keep_cursor_visible();
+                if index == self.active {
+                    self.layout();
+                }
+            }
+        }
+        if self.toast.as_ref().is_some_and(|(_, until)| *until <= now) {
+            self.toast = None;
+            self.redraw();
+        }
+        if self.blinks() && self.next_blink <= now {
+            self.blink_on = !self.blink_on;
+            self.next_blink = now + BLINK;
+            self.redraw();
+        }
+    }
+
+    pub fn next_timer(&self) -> Option<Instant> {
+        let settle = self.tabs.iter().filter_map(|tab| tab.settle_at).min();
+        let toast = self.toast.as_ref().map(|(_, until)| *until);
+        let blink = self.blinks().then_some(self.next_blink);
+        [settle, toast, blink].into_iter().flatten().min()
+    }
+
+    fn blinks(&self) -> bool {
+        self.focused
+            && self.tabs.get(self.active).is_some_and(|tab| {
+                let term = tab.session.term.lock();
+                term.cursor_style().blinking && term.mode().contains(TermMode::SHOW_CURSOR)
+            })
+    }
+
+    fn show_cursor(&mut self) {
+        self.blink_on = true;
+        self.next_blink = Instant::now() + BLINK;
+    }
+
+    // Terminal
+
+    pub fn terminal_event(&mut self, id: u64, event: TermEvent) {
+        let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else { return };
+        let cell = self.cell();
+        let tab = &mut self.tabs[index];
+        match event {
+            TermEvent::Wakeup => {
+                tab.watch_cursor();
+                if index == self.active {
+                    self.redraw();
+                }
+            }
+            TermEvent::PtyWrite(text) => tab.session.write(text.into_bytes()),
+            TermEvent::Title(title) => {
+                tab.set_program_title(Some(title));
+                self.redraw();
+            }
+            TermEvent::ResetTitle => {
+                tab.set_program_title(None);
+                self.redraw();
+            }
+            TermEvent::ClipboardStore(_, text) => {
+                if let Some(clipboard) = &mut self.clipboard {
+                    let _ = clipboard.set_text(text);
+                }
+            }
+            TermEvent::ColorRequest(index, format) => {
+                let color = tab.session.term.lock().colors()[index].unwrap_or_else(|| {
+                    let [_, r, g, b] = tab.theme.palette(index).to_be_bytes();
+                    Rgb { r, g, b }
+                });
+                tab.session.write(format(color).into_bytes());
+            }
+            TermEvent::TextAreaSizeRequest(format) => {
+                let size = tab.session.size();
+                let reply = format(WindowSize {
+                    num_lines: size.rows as u16,
+                    num_cols: size.cols as u16,
+                    cell_width: cell.0 as u16,
+                    cell_height: cell.1 as u16,
+                });
+                tab.session.write(reply.into_bytes());
+            }
+            TermEvent::ChildExit(status) if !status.success() => {
+                tab.exited = true;
+                let code = status.code().unwrap_or_default();
+                tab.session.print_failure(&format!("process exited with code {code}"));
+                self.redraw();
+            }
+            // The last output has arrived by now. A failed program stays, so that it can be read.
+            TermEvent::Exit if !tab.exited => self.close_tab(index),
+            _ => (),
+        }
+    }
+
+    fn send(&mut self, bytes: Vec<u8>) {
+        self.show_cursor();
+        let tab = &self.tabs[self.active];
+        let mut term = tab.session.term.lock();
+        term.scroll_display(Scroll::Bottom);
+        term.selection = None;
+        drop(term);
+        if !tab.exited {
+            tab.session.write(bytes);
+        }
+        self.redraw();
+    }
+
+    fn copy(&mut self) {
+        let mut term = self.tabs[self.active].session.term.lock();
+        if let (Some(text), Some(clipboard)) = (term.selection_to_string(), &mut self.clipboard)
+            && !text.is_empty()
+        {
+            let _ = clipboard.set_text(text);
+        }
+        term.selection = None;
+        drop(term);
+        self.redraw();
+    }
+
+    fn paste(&mut self) {
+        let Some(text) = self.clipboard.as_mut().and_then(|clipboard| clipboard.get_text().ok()) else { return };
+        if let Some(name) = &mut self.renaming {
+            name.extend(text.chars().filter(|character| !character.is_control()));
+            return self.redraw();
+        }
+        let bracketed = self.tabs[self.active].session.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        self.send(keys::paste(&text, bracketed));
+    }
+
+    // Keyboard
+
+    fn run(&mut self, action: &str) {
+        match action {
+            "newTab" => self.open_tab(None),
+            "closeTab" => self.close_tab(self.active),
+            "nextTab" => self.activate(tabs::neighbor(self.active, 1, self.tabs.len())),
+            "previousTab" => self.activate(tabs::neighbor(self.active, -1, self.tabs.len())),
+            "renameTab" => self.start_renaming(),
+            "moveTabLeft" => self.move_tab(self.active, self.active.saturating_sub(1)),
+            "moveTabRight" => self.move_tab(self.active, self.active + 1),
+            "toggleHide" => {
+                self.tabs[self.active].toggle_hiding();
+                self.layout();
+            }
+            "toggleTitleBar" => {
+                self.title_bar_override = Some(!self.title_bar_shown());
+                self.layout();
+            }
+            "minimize" => self.window.set_minimized(true),
+            "newWindow" => self.open_window(),
+            // There is no settings screen yet, so both open the file.
+            "openSettings" | "openConfig" => {
+                if let Err(error) = Command::new("explorer.exe").arg(&self.config.file).spawn() {
+                    self.show_toast(format!("could not open the config: {error}"));
+                }
+            }
+            "copy" => self.copy(),
+            "paste" => self.paste(),
+            _ => self.show_toast(format!("{action} is not available in this version yet")),
+        }
+    }
+
+    fn open_window(&mut self) {
+        let mut command = Command::new(std::env::current_exe().unwrap_or_else(|_| "tweakterm.exe".into()));
+        command.args(["--profile", &self.settings().profile, "--cwd", &self.start_cwd]);
+        if let Some(config) = &self.config_option {
+            command.arg("--config").arg(config);
+        }
+        if let Err(error) = command.spawn() {
+            self.show_toast(format!("could not open a window: {error}"));
+        }
+    }
+
+    fn start_renaming(&mut self) {
+        if !self.title_bar_shown() {
+            self.title_bar_override = Some(true);
+            self.layout();
+        }
+        self.renaming = Some(self.tabs[self.active].title());
+        self.redraw();
+    }
+
+    fn finish_renaming(&mut self) {
+        if let Some(name) = self.renaming.take() {
+            let tab = &mut self.tabs[self.active];
+            if name != tab.title() {
+                tab.rename(&name);
+            }
+            self.save_session();
+            self.redraw();
+        }
+    }
+
+    fn type_name(&mut self, event: &KeyEvent) {
+        let Some(name) = &mut self.renaming else { return };
+        match &event.logical_key {
+            Key::Named(NamedKey::Enter) => self.finish_renaming(),
+            Key::Named(NamedKey::Escape) => self.renaming = None,
+            Key::Named(NamedKey::Backspace) => {
+                name.pop();
+            }
+            _ if self.modifiers.control_key() => (),
+            _ => name.extend(event.text.iter().flat_map(|text| text.chars()).filter(|typed| !typed.is_control())),
+        }
+        self.redraw();
+    }
+
+    fn key(&mut self, event: KeyEvent) {
+        let code = match event.physical_key {
+            PhysicalKey::Code(code) => Some(code),
+            PhysicalKey::Unidentified(_) => None,
+        };
+        if event.state == ElementState::Released {
+            if code == self.held {
+                self.held = None;
+            }
+            return;
+        }
+        let mods = self.modifiers;
+        if mods.control_key() && code.is_some() {
+            if code == self.held && !event.repeat {
+                return;
+            }
+            self.held = code;
+        }
+        if self.menu_open && event.logical_key == Key::Named(NamedKey::Escape) {
+            self.menu_open = false;
+            return self.redraw();
+        }
+        if let Some(code) = code {
+            if code == KeyCode::KeyC && mods == ModifiersState::CONTROL && self.tabs[self.active].has_selection() {
+                return self.copy();
+            }
+            let bound = self.shortcuts.iter().find(|(shortcut, _)| shortcut.matches(code, mods));
+            if let Some(action) = bound.map(|(_, action)| action.clone()) {
+                return self.run(&action);
+            }
+        }
+        if self.renaming.is_some() {
+            return self.type_name(&event);
+        }
+        if mods == ModifiersState::SHIFT
+            && let Key::Named(key @ (NamedKey::PageUp | NamedKey::PageDown)) = event.logical_key
+        {
+            return self.scroll(if key == NamedKey::PageUp { Scroll::PageUp } else { Scroll::PageDown });
+        }
+        let app_cursor = self.tabs[self.active].session.term.lock().mode().contains(TermMode::APP_CURSOR);
+        if let Some(bytes) = keys::encode(&event.logical_key, code, event.text.as_deref(), mods, app_cursor) {
+            self.send(bytes);
+        }
+    }
+
+    fn ime(&mut self, event: Ime) {
+        match event {
+            Ime::Preedit(text, _) => self.preedit = text,
+            Ime::Commit(text) => {
+                self.preedit.clear();
+                match &mut self.renaming {
+                    Some(name) => name.push_str(&text),
+                    None => self.send(text.into_bytes()),
+                }
+            }
+            Ime::Disabled => self.preedit.clear(),
+            Ime::Enabled => (),
+        }
+        self.redraw();
+    }
+
+    // Mouse
+
+    fn scroll(&mut self, scroll: Scroll) {
+        let tab = &mut self.tabs[self.active];
+        tab.session.term.lock().scroll_display(scroll);
+        tab.watch_cursor();
+        self.redraw();
+    }
+
+    fn wheel(&mut self, delta: MouseScrollDelta) {
+        self.wheel += match delta {
+            MouseScrollDelta::LineDelta(_, y) => y as f64 * 3.0,
+            MouseScrollDelta::PixelDelta(position) => position.y / self.fonts.cell_height as f64,
+        };
+        let lines = self.wheel.trunc() as i32;
+        self.wheel -= lines as f64;
+        if lines == 0 {
+            return;
+        }
+        let session = &self.tabs[self.active].session;
+        let mode = *session.term.lock().mode();
+        let count = lines.unsigned_abs() as usize;
+        if mode.intersects(TermMode::MOUSE_MODE) && mode.contains(TermMode::SGR_MOUSE) && !self.modifiers.shift_key() {
+            let (point, _) = self.point_at_mouse();
+            let button = if lines > 0 { 64 } else { 65 };
+            let report = format!("\x1b[<{button};{};{}M", point.column.0 + 1, point.line.0.max(0) + 1);
+            // One report per notch, as programs scroll several lines for each.
+            session.write(report.repeat(count.div_ceil(3)).into_bytes());
+        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let arrow = if lines > 0 { "\x1bOA" } else { "\x1bOB" };
+            session.write(arrow.repeat(count).into_bytes());
+        } else {
+            self.scroll(Scroll::Delta(lines));
+        }
+    }
+
+    /// The cell under the mouse in the terminal grid, and the half of it the mouse is in.
+    fn point_at_mouse(&self) -> (Point, Side) {
+        let (left, top) = self.origin();
+        let tab = &self.tabs[self.active];
+        let x = (self.mouse.x - left as f64).max(0.0) / self.fonts.cell_width as f64;
+        let y = (self.mouse.y - top as f64).max(0.0) / self.fonts.cell_height as f64;
+        let row = (y as usize).min(tab.visible - 1) + tab.first_row();
+        let term = tab.session.term.lock();
+        let column = Column((x as usize).min(term.columns() - 1));
+        let side = if x.fract() < 0.5 && (x as usize) < term.columns() { Side::Left } else { Side::Right };
+        let line = row.min(term.screen_lines() - 1) as i32 - term.grid().display_offset() as i32;
+        (Point::new(Line(line), column), side)
+    }
+
+    fn press(&mut self) {
+        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        let near = |at: PhysicalPosition<f64>| (at.x - self.mouse.x).hypot(at.y - self.mouse.y) < DRAG_THRESHOLD;
+        let double =
+            self.last_press.is_some_and(|(time, last, at)| last == hit && time.elapsed() < DOUBLE_CLICK && near(at));
+        self.last_press = (!double).then_some((Instant::now(), hit, self.mouse));
+        let menu_was_open = std::mem::take(&mut self.menu_open);
+        if !(self.renaming.is_some() && hit == Hit::Tab(self.active)) {
+            self.finish_renaming();
+        }
+        self.redraw();
+        match hit {
+            Hit::Tab(index) if double => {
+                self.activate(index);
+                self.start_renaming();
+            }
+            Hit::Tab(index) => {
+                if index != self.active {
+                    self.activate(index);
+                }
+                self.drag = Some(Drag { id: self.tabs[index].id, moving: false, start: self.mouse.x });
+            }
+            Hit::MenuItem(index) => {
+                let profile = self.profiles[index].clone();
+                self.open_tab(Some(&profile));
+            }
+            Hit::Menu => self.menu_open = !menu_was_open,
+            Hit::Drag if double => self.window.set_maximized(!self.window.is_maximized()),
+            Hit::Drag => {
+                let _ = self.window.drag_window();
+            }
+            Hit::Edge(direction) => {
+                let _ = self.window.drag_resize_window(direction);
+            }
+            Hit::Terminal => {
+                let (point, side) = self.point_at_mouse();
+                let kind = if double { SelectionType::Semantic } else { SelectionType::Simple };
+                let term = &self.tabs[self.active].session.term;
+                term.lock().selection = Some(Selection::new(kind, point, side));
+                self.selecting = true;
+            }
+            // Buttons act on release, so that a press can still be taken back.
+            _ => (),
+        }
+    }
+
+    fn release(&mut self) {
+        self.selecting = false;
+        self.drag = None;
+        self.redraw();
+        let hit = self.strip().hit(self.mouse.x, self.mouse.y);
+        if self.last_press.is_none_or(|(_, pressed, _)| pressed != hit) {
+            return;
+        }
+        match hit {
+            Hit::TabClose(index) => self.close_tab(index),
+            Hit::NewTab => self.open_tab(None),
+            Hit::Minimize => self.window.set_minimized(true),
+            Hit::Maximize => self.window.set_maximized(!self.window.is_maximized()),
+            Hit::Close => self.done = true,
+            _ => (),
+        }
+        if matches!(hit, Hit::TabClose(_) | Hit::NewTab) {
+            // Two quick clicks on these are two clicks, not a double click.
+            self.last_press = None;
+        }
+    }
+
+    fn mouse_moved(&mut self, position: PhysicalPosition<f64>) {
+        self.mouse = position;
+        if self.selecting {
+            let (point, side) = self.point_at_mouse();
+            if let Some(selection) = &mut self.tabs[self.active].session.term.lock().selection {
+                selection.update(point, side);
+            }
+            return self.redraw();
+        }
+        if let Some(drag) = &mut self.drag {
+            drag.moving |= (position.x - drag.start).abs() >= DRAG_THRESHOLD;
+            let (id, moving) = (drag.id, drag.moving);
+            if let Some(from) = self.tabs.iter().position(|tab| tab.id == id).filter(|_| moving) {
+                let strip = self.strip();
+                let others = (0..self.tabs.len()).filter(|index| *index != from).map(|index| strip.tab(index).center());
+                self.move_tab(from, tabs::drop_index(others, position.x));
+                self.redraw();
+            }
+            return;
+        }
+        let hover = self.strip().hit(position.x, position.y);
+        if hover != self.hover {
+            self.hover = hover;
+            self.window.set_cursor(match hover {
+                Hit::Edge(direction) => CursorIcon::from(direction),
+                Hit::Terminal => CursorIcon::Text,
+                _ => CursorIcon::Default,
+            });
+            self.redraw();
+        }
+    }
+
+    pub fn window_event(&mut self, event: WindowEvent) -> Result<(), softbuffer::SoftBufferError> {
+        if self.tabs.is_empty() {
+            return Ok(());
+        }
+        match event {
+            WindowEvent::CloseRequested => self.done = true,
+            WindowEvent::RedrawRequested => return self.draw(),
+            WindowEvent::Resized(_) => self.layout(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.ui_fonts = ui_fonts(scale_factor);
+                let appearance = self.settings().appearance.clone();
+                self.use_fonts(&appearance);
+                self.layout();
+            }
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.held = None;
+                self.show_cursor();
+                if focused {
+                    self.apply_window_style();
+                } else {
+                    // Shells change folders without telling, so the folders are read again here.
+                    self.save_session();
+                    self.menu_open = false;
+                }
+                self.redraw();
+            }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => self.key(event),
+            WindowEvent::Ime(event) => self.ime(event),
+            WindowEvent::CursorMoved { position, .. } => self.mouse_moved(position),
+            WindowEvent::CursorLeft { .. } if self.drag.is_none() && !self.selecting => {
+                self.hover = Hit::Terminal;
+                self.redraw();
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => self.press(),
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.release(),
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Middle, .. } => {
+                if let Hit::Tab(index) | Hit::TabClose(index) = self.strip().hit(self.mouse.x, self.mouse.y) {
+                    self.close_tab(index);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => self.wheel(delta),
+            _ => (),
+        }
+        Ok(())
+    }
+}
