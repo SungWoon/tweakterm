@@ -81,6 +81,10 @@ bin\tw.cmd --profile claude
 | `Ctrl+Shift+C`, 선택 후 `Ctrl+C` | 복사 |
 | `Ctrl+V` | 붙여넣기 |
 
+## 문의
+
+문의와 버그 신고는 [Issues](https://github.com/SungWoon/tweakterm/issues)에 남겨 주세요.
+
 ## 코드 구조
 
 - `src/config` 설정 파일 읽기, 검사, 프로필 합치기
