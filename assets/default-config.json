@@ -1,5 +1,6 @@
 {
   "defaultProfile": "pwsh",
+  "newTabProfile": "",
   "window": { "cols": 120, "rows": 34 },
   "behavior": { "restoreTabs": true, "notifications": false },
   "appearance": {

@@ -394,7 +394,7 @@ impl View {
     }
 
     fn open_tab(&mut self, profile: Option<&str>) {
-        let profile = profile.unwrap_or(&self.settings().profile).to_owned();
+        let profile = profile.or(self.config.new_tab_profile()).unwrap_or(&self.settings().profile).to_owned();
         self.add_tab(SavedTab { profile, name: String::new(), cwd: self.start_cwd.clone() });
         self.save_session();
     }

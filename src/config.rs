@@ -341,6 +341,12 @@ impl Config {
         self.profile_map().keys().cloned().collect()
     }
 
+    /// The profile that new tabs open with. None means the one of the current tab.
+    pub fn new_tab_profile(&self) -> Option<&str> {
+        let name = self.user.get("newTabProfile")?.as_str()?;
+        self.profile_map().contains_key(name).then_some(name)
+    }
+
     pub fn resolve(&self, requested: Option<&str>) -> Settings {
         self.resolve_with(requested, &|name| std::env::var(name).ok())
     }
@@ -524,6 +530,15 @@ mod tests {
         let settings = resolve(&defaults_with("powershell.exe"), None);
         assert_eq!(settings.launch.command, "powershell.exe");
         assert_eq!(settings.errors, [""; 0]);
+    }
+
+    #[test]
+    fn new_tabs_open_with_a_profile_that_exists() {
+        let chosen = |user: &str| Config::from_source(user).new_tab_profile().map(str::to_owned);
+        assert_eq!(chosen("{}"), None);
+        assert_eq!(chosen(r#"{"newTabProfile":""}"#), None);
+        assert_eq!(chosen(r#"{"newTabProfile":"gone"}"#), None);
+        assert_eq!(chosen(r#"{"newTabProfile":"cmd"}"#).as_deref(), Some("cmd"));
     }
 
     #[test]

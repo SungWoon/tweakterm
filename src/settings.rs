@@ -469,8 +469,14 @@ fn profile_items(config: &Config) -> Vec<Item> {
     let default = config.user_value(&default_path).or_else(|| config.default_value(&default_path));
     let default = default.and_then(Value::as_str).unwrap_or_default();
     let options = names.iter().map(|name| (name.clone(), Action::Set(default_path.clone(), Some(json!(name)))));
+    let new_tab_path = path(&["newTabProfile"]);
+    let mut new_tab = vec![("현재 탭과 같게".to_owned(), Action::Set(new_tab_path.clone(), None))];
+    new_tab.extend(names.iter().map(|name| (name.clone(), Action::Set(new_tab_path.clone(), Some(json!(name))))));
+    let selected = config.new_tab_profile().and_then(|chosen| names.iter().position(|name| name == chosen));
+    let new_tab = Control::Choice { options: new_tab, selected: Some(selected.map_or(0, |at| at + 1)) };
     let mut items = vec![
         Item::new("시작할 때 열 프로필", choice(options, |name| name == default), Vec::new()),
+        Item::new("새 탭으로 열 프로필", new_tab, Vec::new()),
         Item::help("실행 파일, 인수, 시작 폴더는 새로 여는 탭부터 적용됩니다."),
     ];
     for name in &names {
