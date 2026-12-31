@@ -14,6 +14,7 @@ mod lines;
 mod links;
 mod options;
 mod picture;
+mod place;
 mod session;
 mod settings;
 mod strip;

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HWND};
+use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Registry::{
     HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RegCloseKey, RegDeleteKeyW, RegEnumValueW, RegOpenKeyExW,
@@ -20,8 +21,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, MB_ICONERROR, MB_ICONINFORMATION, MessageBoxW, SW_SHOWNORMAL,
     SetLayeredWindowAttributes, SetWindowLongPtrW, WS_EX_LAYERED,
 };
+use winit::monitor::MonitorHandle;
+use winit::platform::windows::MonitorHandleExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
+
+use crate::place::Area;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 // The Run dialog looks up "tw" as tw.exe here.
@@ -79,6 +84,15 @@ pub fn handle(window: &Window) -> HWND {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
         _ => null_mut(),
     }
+}
+
+/// The part of a screen that the taskbar leaves free.
+pub fn work_area(monitor: &MonitorHandle) -> Option<Area> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: the size is set, and a monitor that is gone only makes the call fail.
+    let known = unsafe { GetMonitorInfoW(monitor.hmonitor() as _, &mut info) } != 0;
+    let work = info.rcWork;
+    known.then_some(Area { x: work.left, y: work.top, width: work.right - work.left, height: work.bottom - work.top })
 }
 
 /// `opacity` runs from 0 to 1.

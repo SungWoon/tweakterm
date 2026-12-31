@@ -73,7 +73,7 @@ const BEHAVIOR: [(&str, &str, &str); 2] = [
         "보고 있지 않은 탭에서 claude가 답변을 끝내거나 확인을 기다리면 탭에 점을 표시하고 작업 표시줄 아이콘을 깜빡입니다.",
     ),
 ];
-const KEYS: [(&str, &str); 16] = [
+const KEYS: [(&str, &str); 22] = [
     ("newTab", "새 탭"),
     ("closeTab", "탭 닫기"),
     ("nextTab", "다음 탭"),
@@ -85,6 +85,12 @@ const KEYS: [(&str, &str); 16] = [
     ("toggleHide", "줄 숨김 켜기/끄기"),
     ("toggleTitleBar", "제목 표시줄 켜기/끄기"),
     ("minimize", "창 내리기"),
+    ("windowTopLeft", "창을 왼쪽 위 구석으로"),
+    ("windowTopRight", "창을 오른쪽 위 구석으로"),
+    ("windowBottomLeft", "창을 왼쪽 아래 구석으로"),
+    ("windowBottomRight", "창을 오른쪽 아래 구석으로"),
+    ("windowCenter", "창을 화면 가운데로"),
+    ("windowNextMonitor", "창을 다음 모니터로"),
     ("newWindow", "새 창"),
     ("openSettings", "설정 화면"),
     ("openConfig", "설정 파일 열기"),

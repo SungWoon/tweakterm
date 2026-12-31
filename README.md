@@ -86,6 +86,10 @@
 | `Ctrl+Shift+H` | 현재 탭의 줄 숨김 켜기/끄기 |
 | `Ctrl+Shift+B` | 제목 표시줄 켜기/끄기 |
 | `Ctrl+Shift+M` | 창 내리기(최소화) |
+| `Ctrl+Alt+U`, `Ctrl+Alt+I` | 창을 왼쪽 위/오른쪽 위 구석으로 옮기기. 크기는 그대로 |
+| `Ctrl+Alt+J`, `Ctrl+Alt+K` | 창을 왼쪽 아래/오른쪽 아래 구석으로 옮기기 |
+| `Ctrl+Alt+C` | 창을 화면 가운데로 옮기기 |
+| `Ctrl+Alt+M` | 창을 다음 모니터의 같은 자리로 옮기기 |
 | `Ctrl+Shift+N` | 같은 프로필로 새 창 |
 | `Ctrl+,` | 설정 화면 열기/닫기 |
 | `Ctrl+Shift+,` | 설정 파일 열기 |
@@ -123,6 +127,7 @@ Electron으로 만든 이전 버전은 [`electron`](https://github.com/SungWoon/
 - `font.rs` 글꼴, `picture.rs` 배경 이미지와 아이콘, `win32.rs` 등록과 대화 상자
 - `lines.rs` 여러 줄로 나뉜 출력 합치기와 찾기, `links.rs` 주소와 경로 찾기
 - `tab.rs` 탭 하나, `session.rs` ConPTY 프로세스, `crop.rs` 줄 숨김
+- `place.rs` 창 위치 계산
 - `tabs.rs` 탭 순서와 저장, `title.rs` 제목과 프롬프트 해석
 
 ## 라이선스

@@ -31,6 +31,7 @@ use crate::lines::{logical_line, search};
 use crate::links;
 use crate::options::Options;
 use crate::picture::{Background, Icons};
+use crate::place::{Area, Spot, place, spot, spot_of};
 use crate::session::Size;
 use crate::settings::{Action, FileKind, Frame, Panel, Part};
 use crate::strip::{Hit, Rect, Strip};
@@ -986,8 +987,40 @@ impl View {
             "openConfig" => self.open_config(),
             "copy" => self.copy(),
             "paste" => self.paste(),
+            "windowNextMonitor" => self.move_window(None),
             // Unknown names have been reported when the config was read.
-            _ => (),
+            _ => {
+                if let Some(spot) = spot(action) {
+                    self.move_window(Some(spot));
+                }
+            }
+        }
+    }
+
+    /// Moves the window on its screen, or to the same spot of the next screen.
+    fn move_window(&mut self, wanted: Option<Spot>) {
+        let screens: Vec<_> = self.window.available_monitors().collect();
+        let Some(current) = self.window.current_monitor() else { return };
+        let at = screens.iter().position(|screen| *screen == current).unwrap_or(0);
+        let next = if wanted.is_some() { Some(&current) } else { screens.get((at + 1) % screens.len().max(1)) };
+        let (Some(from), Some(to)) = (win32::work_area(&current), next.and_then(win32::work_area)) else { return };
+        if wanted.is_none() && from == to {
+            return self.show_toast("다른 모니터가 없습니다.".into());
+        }
+        self.window.set_maximized(false);
+        let outer = |window: &Window| {
+            let (at, size) = (window.outer_position().unwrap_or_default(), window.outer_size());
+            Area { x: at.x, y: at.y, width: size.width as i32, height: size.height as i32 }
+        };
+        let spot = wanted.unwrap_or_else(|| spot_of(outer(&self.window), from));
+        // A screen with another zoom level changes the size on arrival, so the place is worked out again.
+        for _ in 0..2 {
+            let now = outer(&self.window);
+            let target = place(to, (now.width, now.height), spot);
+            if (target.width, target.height) != (now.width, now.height) {
+                let _ = self.window.request_inner_size(PhysicalSize::new(target.width, target.height));
+            }
+            self.window.set_outer_position(PhysicalPosition::new(target.x, target.y));
         }
     }
 
