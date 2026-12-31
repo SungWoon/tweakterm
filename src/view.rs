@@ -334,7 +334,8 @@ impl View {
     fn layout(&mut self) {
         let size = self.window.inner_size();
         let Some(tab) = self.tabs.get(self.active) else { return };
-        if size.width == 0 || size.height == 0 {
+        // A minimized window reports a tiny size, and programs would lose what they show in it.
+        if size.width == 0 || size.height == 0 || self.window.is_minimized() == Some(true) {
             return;
         }
         let (size, visible) = self.grid(&tab.settings.appearance, tab.extra_rows());
