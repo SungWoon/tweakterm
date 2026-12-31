@@ -123,4 +123,6 @@ Electron으로 만든 이전 버전은 [`electron`](https://github.com/SungWoon/
 - `tab.rs` 탭 하나, `session.rs` ConPTY 프로세스, `crop.rs` 줄 숨김
 - `tabs.rs` 탭 순서와 저장, `title.rs` 제목과 프롬프트 해석
 
-글꼴 라이선스(SIL OFL 1.1)는 `assets/fonts`의 각 폴더에 있습니다.
+## 라이선스
+
+[MIT](LICENSE). 앱에 넣은 글꼴은 SIL OFL 1.1이며, 라이선스는 `assets/fonts`의 각 폴더에 있습니다.
