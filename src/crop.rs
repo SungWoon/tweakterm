@@ -21,6 +21,27 @@ pub fn bottom_below_cursor(hide_bottom: usize, rows: usize, cursor_row: usize) -
     hide_bottom.min(rows.saturating_sub(1 + cursor_row))
 }
 
+/// More rows than this below an input box are something to read, such as a list of shortcuts.
+const STATUS_ROWS: usize = 6;
+
+/// Whether a row is the line that closes an input box. Programs draw small things over its right end.
+pub fn is_border(text: &str) -> bool {
+    let text = text.trim();
+    let line = text.chars().take_while(|c| "─━═╰╯└┘┗┛╚╝".contains(*c)).count();
+    line >= 10 && line * 2 >= text.chars().count()
+}
+
+/// Rows to hide at the bottom without being told how many: the first border below the cursor and
+/// what is under it. None means that the screen does not show where to cut.
+pub fn rows_below_input(rows: usize, border: Option<usize>, cursor_shown: bool, keep: usize) -> Option<usize> {
+    // Programs hide the cursor while a menu is open, and menus must be seen as a whole.
+    if !cursor_shown {
+        return Some(0);
+    }
+    let below = rows.saturating_sub(border?);
+    Some(if below > STATUS_ROWS { 0 } else { below.saturating_sub(keep) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,5 +65,23 @@ mod tests {
         assert_eq!(bottom_below_cursor(2, 42, 38), 2);
         assert_eq!(bottom_below_cursor(6, 45, 41), 3);
         assert_eq!(bottom_below_cursor(3, 42, 41), 0);
+    }
+
+    #[test]
+    fn borders_are_told_from_text() {
+        assert!(is_border(&"─".repeat(80)) && is_border(&format!("  ╰{}╯ ", "─".repeat(20))));
+        assert!(is_border(&format!("{}   .· ω ·.  ", "─".repeat(80))));
+        assert!(!is_border(&format!("{} a table with a long text", "─".repeat(12))));
+        assert!(!is_border("") && !is_border("───") && !is_border("──────── title ────────"));
+    }
+
+    #[test]
+    fn rows_below_an_input_box_are_hidden_unless_they_are_worth_reading() {
+        assert_eq!(rows_below_input(34, Some(31), true, 0), Some(3));
+        assert_eq!(rows_below_input(34, Some(31), true, 1), Some(2));
+        assert_eq!(rows_below_input(34, Some(31), true, 9), Some(0));
+        assert_eq!(rows_below_input(34, Some(26), true, 0), Some(0));
+        assert_eq!(rows_below_input(34, Some(31), false, 0), Some(0));
+        assert_eq!(rows_below_input(34, None, true, 0), None);
     }
 }

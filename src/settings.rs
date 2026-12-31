@@ -16,7 +16,9 @@ const FONTS: [(&str, &str); 4] = [
     ("Consolas", "Consolas"),
 ];
 const FONT_FALLBACKS: [&str; 4] = ["Cascadia Mono", "Consolas", "Malgun Gothic", "monospace"];
-const HIDING: [(&str, &str); 3] = [
+const HIDING: [(&str, &str); 5] = [
+    ("autoHide", "입력 상자 아래 자동으로 숨기기"),
+    ("autoHideKeep", "자동으로 숨길 때 남길 줄 수"),
     ("hideTop", "위에서 숨길 줄 수"),
     ("hideBottom", "아래에서 숨길 줄 수"),
     ("revealCursor", "커서가 숨긴 줄에 있으면 보이기"),
@@ -341,6 +343,7 @@ fn appearance_entry(config: &Config, scope: Option<&str>, key: &str) -> (KeyPath
 fn number_kind(key: &str) -> Option<TextKind> {
     let (min, max, step, whole) = match key {
         "hideTop" | "hideBottom" => (0.0, 50.0, 1.0, true),
+        "autoHideKeep" => (0.0, 5.0, 1.0, true),
         "padding" => (0.0, 200.0, 1.0, false),
         "opacity" => (0.2, 1.0, 0.05, false),
         "backgroundImageOpacity" => (0.0, 1.0, 0.05, false),

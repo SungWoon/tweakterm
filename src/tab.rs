@@ -11,7 +11,7 @@ use serde_json::Value;
 use winit::event_loop::EventLoopProxy;
 
 use crate::config::{self, KeyPath, Settings};
-use crate::crop::{bottom_below_cursor, first_visible_row};
+use crate::crop::{bottom_below_cursor, first_visible_row, is_border, rows_below_input};
 use crate::session::{Session, Size};
 use crate::tabs::SavedTab;
 use crate::theme::Theme;
@@ -58,8 +58,21 @@ pub struct Tab {
     hiding: bool,
     /// Rows hidden at the bottom right now; fewer than asked for while the cursor is in them.
     bottom: usize,
+    /// Rows by which the view is moved down to show the bottom without resizing the program.
+    shift: usize,
     revealed_row: Option<usize>,
-    cursor_state: Option<(usize, i32, usize, bool)>,
+    cursor_state: Option<CursorState>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct CursorState {
+    rows: usize,
+    line: i32,
+    offset: usize,
+    shown: bool,
+    full_screen: bool,
+    /// The first border below the cursor, looked for only when rows are hidden automatically.
+    border: Option<usize>,
 }
 
 fn terminal_config(settings: &Settings) -> Config {
@@ -103,6 +116,7 @@ impl Tab {
             custom_title: saved.name,
             hiding: true,
             bottom: settings.appearance.hide_bottom,
+            shift: 0,
             revealed_row: None,
             cursor_state: None,
             settings,
@@ -189,6 +203,7 @@ impl Tab {
 
     fn reset_crop(&mut self) {
         self.bottom = self.hidden().1;
+        self.shift = 0;
         self.revealed_row = None;
         self.cursor_state = None;
         self.watch_cursor();
@@ -197,8 +212,21 @@ impl Tab {
     /// Programs move the cursor around while repainting; only react once it has stayed in place.
     pub fn watch_cursor(&mut self) {
         let term = self.session.term.lock();
-        let shown = term.mode().contains(TermMode::SHOW_CURSOR);
-        let state = (term.screen_lines(), term.grid().cursor.point.line.0, term.grid().display_offset(), shown);
+        let (rows, line) = (term.screen_lines(), term.grid().cursor.point.line.0);
+        let last = Column(term.columns() - 1);
+        let is_border = |row: &i32| {
+            is_border(&term.bounds_to_string(Point::new(Line(*row), Column(0)), Point::new(Line(*row), last)))
+        };
+        let automatic = self.hiding && self.settings.appearance.auto_hide;
+        let border = if automatic { (line + 1..rows as i32).find(is_border) } else { None };
+        let state = CursorState {
+            rows,
+            line,
+            offset: term.grid().display_offset(),
+            shown: term.mode().contains(TermMode::SHOW_CURSOR),
+            full_screen: term.mode().contains(TermMode::ALT_SCREEN),
+            border: border.map(|row| row as usize),
+        };
         drop(term);
         if self.cursor_state != Some(state) {
             self.cursor_state = Some(state);
@@ -208,11 +236,24 @@ impl Tab {
 
     pub fn keep_cursor_visible(&mut self) {
         self.settle_at = None;
-        let Some((rows, line, offset, shown)) = self.cursor_state else { return };
-        let follow = self.settings.appearance.reveal_cursor && shown && offset == 0;
-        self.revealed_row = follow.then_some(line.max(0) as usize);
+        let Some(state) = self.cursor_state else { return };
+        let appearance = &self.settings.appearance;
+        let follow = appearance.reveal_cursor && state.shown && state.offset == 0;
+        self.revealed_row = follow.then_some(state.line.max(0) as usize);
+        if self.hiding && appearance.auto_hide && state.offset == 0 {
+            self.shift = 0;
+            match rows_below_input(state.rows, state.border, state.shown, appearance.auto_hide_keep) {
+                // The program keeps its size, so that opening a menu does not make it repaint twice.
+                Some(0) if state.full_screen => self.shift = self.bottom,
+                Some(rows) => self.bottom = rows,
+                None => self.bottom = self.hidden().1,
+            }
+            if state.border.is_some() || !state.shown {
+                return;
+            }
+        }
         if let Some(row) = self.revealed_row {
-            self.bottom = bottom_below_cursor(self.hidden().1, rows, row);
+            self.bottom = bottom_below_cursor(self.hidden().1, state.rows, row);
         }
     }
 
@@ -221,7 +262,7 @@ impl Tab {
         let term = self.session.term.lock();
         let (offset, history) = (term.grid().display_offset(), term.history_size());
         let revealed = if offset == 0 { self.revealed_row } else { None };
-        first_visible_row(self.hidden().0, revealed, history > 0 && offset == history)
+        first_visible_row(self.hidden().0 + self.shift, revealed, history > 0 && offset == history)
     }
 
     pub fn has_selection(&self) -> bool {

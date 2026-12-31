@@ -31,6 +31,8 @@ pub enum CursorStyle {
 pub struct Appearance {
     pub hide_top: usize,
     pub hide_bottom: usize,
+    pub auto_hide: bool,
+    pub auto_hide_keep: usize,
     pub reveal_cursor: bool,
     pub title_bar: bool,
     pub padding: f64,
@@ -91,7 +93,8 @@ fn whole(value: &Value, min: u64, max: u64) -> bool {
 fn appearance_rule(key: &str, value: &Value) -> Option<bool> {
     Some(match key {
         "hideTop" | "hideBottom" => whole(value, 0, 50),
-        "revealCursor" | "titleBar" | "cursorBlink" => value.is_boolean(),
+        "autoHideKeep" => whole(value, 0, 5),
+        "autoHide" | "revealCursor" | "titleBar" | "cursorBlink" => value.is_boolean(),
         "padding" => within(value, 0.0, 200.0),
         "opacity" => within(value, 0.2, 1.0),
         "backgroundImageOpacity" => within(value, 0.0, 1.0),

@@ -5,6 +5,8 @@
   "appearance": {
     "hideTop": 0,
     "hideBottom": 0,
+    "autoHide": false,
+    "autoHideKeep": 0,
     "revealCursor": true,
     "titleBar": true,
     "padding": 8,
