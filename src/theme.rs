@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -48,6 +49,31 @@ pub fn blend(under: u32, over: u32, amount: u8) -> u32 {
         ((a * (255 - amount) + b * amount + 127) / 255) << shift
     };
     channel(16) | channel(8) | channel(0)
+}
+
+const CONTRAST: f32 = 0.5;
+const GAMMA: f32 = 2.2;
+
+/// How strongly a glyph pixel covers what is under it, by how much of the pixel the outline fills.
+/// Plain blending makes light text look thin, so this corrects it the way browsers on Windows do.
+pub fn coverage(color: u32) -> &'static [u8; 256] {
+    static TABLES: OnceLock<Vec<[u8; 256]>> = OnceLock::new();
+    let tables = TABLES.get_or_init(|| (0..16).map(|shade| coverage_table(shade as f32 / 15.0)).collect());
+    let channel = |shift: u32| ((color >> shift & 255) as f32 / 255.0).powf(GAMMA);
+    let light = (0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)).powf(1.0 / GAMMA);
+    &tables[(light * 15.0).round() as usize]
+}
+
+/// Mixes the text with its opposite shade in linear light and finds the plain amount that looks the same.
+fn coverage_table(text: f32) -> [u8; 256] {
+    let under = 1.0 - text;
+    let (linear_text, linear_under) = (text.powf(GAMMA), under.powf(GAMMA));
+    std::array::from_fn(|filled| {
+        let filled = filled as f32 / 255.0;
+        let filled = filled + (1.0 - filled) * CONTRAST * linear_under * filled;
+        let mixed = (linear_text * filled + linear_under * (1.0 - filled)).powf(1.0 / GAMMA);
+        (((mixed - under) / (text - under)).clamp(0.0, 1.0) * 255.0).round() as u8
+    })
 }
 
 impl Theme {
@@ -114,6 +140,16 @@ mod tests {
         assert_eq!(theme.palette(196), 0xff0000);
         assert_eq!(theme.palette(231), 0xffffff);
         assert_eq!(theme.palette(244), 0x808080);
+    }
+
+    #[test]
+    fn light_text_is_strengthened_and_both_ends_stay() {
+        for color in [0x000000, 0x35332e, 0x808080, 0xd5d9e5, 0xffffff] {
+            let table = coverage(color);
+            assert_eq!((table[0], table[255]), (0, 255));
+            assert!(table.is_sorted());
+        }
+        assert!(coverage(0xd5d9e5)[128] > 150);
     }
 
     #[test]

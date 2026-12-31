@@ -3,7 +3,7 @@ use swash::scale::image::Content;
 use unicode_width::UnicodeWidthChar;
 
 use crate::font::Fonts;
-use crate::theme::blend;
+use crate::theme::{blend, coverage};
 
 pub struct Canvas<'a> {
     pub pixels: &'a mut [u32],
@@ -16,27 +16,15 @@ pub fn cells(character: char) -> usize {
     character.width().unwrap_or(0)
 }
 
-/// Shortens the text to `limit` cells, with an ellipsis where it was cut.
-pub fn fit(text: &str, limit: usize) -> String {
-    if text.chars().map(cells).sum::<usize>() <= limit {
-        return text.into();
-    }
-    let mut used = 1;
-    let kept = text.chars().take_while(|character| {
-        used += cells(*character);
-        used <= limit
-    });
-    kept.chain((limit > 0).then_some('…')).collect()
-}
-
 impl Canvas<'_> {
     /// Returns where the text ends.
-    pub fn text(&mut self, fonts: &mut Fonts, mut x: usize, y: usize, text: &str, color: u32) -> usize {
+    pub fn text(&mut self, fonts: &mut Fonts, x: usize, y: usize, text: &str, color: u32) -> usize {
+        let mut end = x as f32;
         for character in text.chars() {
-            self.character(fonts, x, y, character, false, color);
-            x += cells(character) * fonts.cell_width;
+            self.character(fonts, end.round() as usize, y, character, false, color);
+            end += fonts.advance(character);
         }
-        x
+        end.ceil() as usize
     }
 
     /// Draws rows of RGBA pixels.
@@ -82,12 +70,13 @@ impl Canvas<'_> {
         if image.data.len() != (place.width * place.height) as usize {
             return;
         }
+        let coverage = coverage(color);
         for (index, alpha) in image.data.iter().enumerate().filter(|(_, alpha)| **alpha > 0) {
             let px = x as i32 + place.left + (index as u32 % place.width) as i32;
             let py = baseline - place.top + (index as u32 / place.width) as i32;
             if (0..self.width as i32).contains(&px) && (0..self.height as i32).contains(&py) {
                 let pixel = &mut self.pixels[py as usize * self.width + px as usize];
-                *pixel = blend(*pixel, color, *alpha);
+                *pixel = blend(*pixel, color, coverage[*alpha as usize]);
             }
         }
     }
@@ -135,17 +124,5 @@ impl Canvas<'_> {
             }
         }
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn long_titles_are_cut_by_cells() {
-        assert_eq!(fit("pwsh", 4), "pwsh");
-        assert_eq!(fit("한글 제목", 6), "한글 …");
-        assert_eq!(fit("abc", 0), "");
     }
 }

@@ -1,8 +1,9 @@
 //! Turns characters into pictures, from bundled and installed fonts.
 use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use memmap2::Mmap;
 use swash::FontRef;
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Image};
 
@@ -27,10 +28,10 @@ const ICON_SCALE: f32 = 10.0 / 12.0;
 const ICONS: [&str; 2] = ["SegoeIcons.ttf", "segmdl2.ttf"];
 const WEIGHT: u32 = u32::from_be_bytes(*b"wght");
 
-/// A font file, read once it is needed.
+/// A font file, opened once it is needed. Only the parts in use take memory.
 enum Data {
     Bundled(&'static [u8]),
-    File { path: PathBuf, index: usize, bytes: OnceCell<Option<Vec<u8>>> },
+    File { path: PathBuf, index: usize, bytes: OnceCell<Option<Mmap>> },
 }
 
 impl Data {
@@ -46,10 +47,16 @@ impl Data {
         match self {
             Self::Bundled(bytes) => FontRef::from_index(bytes, 0),
             Self::File { path, index, bytes } => {
-                FontRef::from_index(bytes.get_or_init(|| std::fs::read(path).ok()).as_deref()?, *index)
+                FontRef::from_index(bytes.get_or_init(|| map(path)).as_deref()?, *index)
             }
         }
     }
+}
+
+fn map(path: &Path) -> Option<Mmap> {
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: Windows refuses to shorten a mapped file, and fonts are replaced rather than written to.
+    unsafe { Mmap::map(&file) }.ok()
 }
 
 struct Face {
@@ -107,21 +114,26 @@ pub struct Fonts {
     pub cell_width: usize,
     pub cell_height: usize,
     pub baseline: i32,
+    /// Widths of characters when they are not laid out in cells.
+    advances: Option<HashMap<char, f32>>,
     context: ScaleContext,
     glyphs: HashMap<(char, bool), Option<Image>>,
 }
 
 impl Fonts {
-    /// `size` is in device pixels.
-    pub fn new(list: &str, size: f32, line_height: f32) -> Self {
+    /// `size` is in pixels before `scale`, the zoom level of the screen.
+    pub fn new(list: &str, size: f32, scale: f32, line_height: f32) -> Self {
         let entries = installed_fonts();
         let mut faces: Vec<Face> = names(list).filter_map(|name| find_face(name, &entries)).collect();
         faces.extend(find_face("Monoplex KR", &[]));
         let font = faces[0].regular.open().expect("fonts are opened before they are listed");
+        // Browsers round the parts of a line to whole pixels before they apply the zoom level.
+        let natural = font.metrics(&[]).scale(size);
+        let natural = ((natural.ascent.round() + natural.descent.round() + natural.leading) * scale).ceil();
+        let height = (natural * line_height).floor();
+        let size = size * scale;
         let metrics = font.metrics(&[]).scale(size);
         let advance = font.glyph_metrics(&[]).scale(size).advance_width(font.charmap().map('0'));
-        let natural = metrics.ascent + metrics.descent + metrics.leading;
-        let height = (natural * line_height).round();
         Self {
             fallbacks: FALLBACKS.map(Data::system).into(),
             icons: Vec::new(),
@@ -129,16 +141,57 @@ impl Fonts {
             cell_width: advance.round().max(1.0) as usize,
             cell_height: height.max(1.0) as usize,
             baseline: ((height - metrics.ascent - metrics.descent) / 2.0 + metrics.ascent).round() as i32,
+            advances: None,
             context: ScaleContext::new(),
             glyphs: HashMap::new(),
             faces,
         }
     }
 
-    /// Adds the symbols of the Windows title bar buttons, which only exist in the icon font.
-    pub fn with_icons(mut self) -> Self {
-        self.icons = ICONS.map(Data::system).into();
-        self
+    /// The fonts of Windows itself, for tabs and settings. The symbols of the title bar buttons
+    /// only exist in the icon font. A cell is half as wide as a Hangul syllable.
+    pub fn interface(size: f32, scale: f32) -> Self {
+        let mut fonts = Self::new("Segoe UI, Malgun Gothic", size, scale, 1.0);
+        fonts.icons = ICONS.map(Data::system).into();
+        fonts.advances = Some(HashMap::new());
+        fonts.cell_width = (fonts.advance('한') / 2.0).ceil() as usize;
+        fonts
+    }
+
+    /// How far the next character is from this one.
+    pub fn advance(&mut self, character: char) -> f32 {
+        let fixed = (cells(character) * self.cell_width) as f32;
+        let Some(known) = self.advances.as_ref() else { return fixed };
+        if let Some(width) = known.get(&character) {
+            return *width;
+        }
+        let mut fonts = self.faces.iter().map(|face| &face.regular).chain(&self.fallbacks).filter_map(Data::open);
+        let width = match fonts.find(|font| font.charmap().map(character) != 0) {
+            Some(font) if cells(character) > 0 => {
+                font.glyph_metrics(&[]).scale(self.size).advance_width(font.charmap().map(character))
+            }
+            _ => fixed,
+        };
+        self.advances.get_or_insert_default().insert(character, width);
+        width
+    }
+
+    pub fn width(&mut self, text: &str) -> usize {
+        text.chars().map(|character| self.advance(character)).sum::<f32>().ceil() as usize
+    }
+
+    /// Shortens the text to `limit` pixels, with an ellipsis where it was cut.
+    pub fn fit(&mut self, text: &str, limit: usize) -> String {
+        if self.width(text) <= limit {
+            return text.into();
+        }
+        let mut used = self.advance('…');
+        let ellipsis = (used <= limit as f32).then_some('…');
+        let kept = text.chars().take_while(|character| {
+            used += self.advance(*character);
+            used <= limit as f32
+        });
+        kept.chain(ellipsis).collect()
     }
 
     pub fn glyph(&mut self, character: char, bold: bool) -> Option<&Image> {
@@ -208,7 +261,7 @@ mod tests {
     #[test]
     fn hangul_and_latin_have_glyphs_that_fit_their_cells() {
         for name in ["Monoplex KR", "Gone, 'D2Coding', Monoplex KR", "Consolas"] {
-            check(Fonts::new(name, 20.0, 1.1));
+            check(Fonts::new(name, 20.0, 1.0, 1.1));
         }
     }
 
@@ -232,6 +285,19 @@ mod tests {
     }
 
     #[test]
+    fn long_titles_are_cut_to_the_width() {
+        let mut fonts = Fonts::new("Monoplex KR", 20.0, 1.0, 1.1);
+        let cell = fonts.cell_width;
+        assert_eq!(fonts.fit("pwsh", 4 * cell), "pwsh");
+        assert_eq!(fonts.fit("한글 제목", 6 * cell), "한글 …");
+        assert_eq!(fonts.fit("abc", 0), "");
+        let mut fonts = Fonts::interface(12.0, 1.5);
+        assert!(fonts.width("iiii") < fonts.width("WWWW"));
+        let cut = fonts.fit("입력 상자 아래 자동으로 숨기기", 100);
+        assert!(cut.ends_with('…') && fonts.width(&cut) <= 100);
+    }
+
+    #[test]
     fn a_bold_glyph_does_not_make_the_next_one_bold() {
         let Some(face) = find_face("Cascadia Mono", &installed_fonts()) else { return };
         let mut context = ScaleContext::new();
@@ -245,7 +311,7 @@ mod tests {
     #[test]
     fn emoji_come_in_color_and_fit_two_cells() {
         use swash::scale::image::Content;
-        let mut fonts = Fonts::new("Monoplex KR", 20.0, 1.1);
+        let mut fonts = Fonts::new("Monoplex KR", 20.0, 1.0, 1.1);
         let width = 2 * fonts.cell_width as u32;
         let image = fonts.glyph('🚀', false).unwrap();
         assert_eq!(image.content, Content::Color);

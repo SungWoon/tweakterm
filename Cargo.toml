@@ -8,6 +8,7 @@ license = "MIT"
 alacritty_terminal = { version = "0.26", default-features = false }
 arboard = { version = "3", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
+memmap2 = "0.9.12"
 polling = "3.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

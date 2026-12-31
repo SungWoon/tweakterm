@@ -1,5 +1,5 @@
 //! Draws the settings screen.
-use crate::canvas::{Canvas, cells, fit};
+use crate::canvas::Canvas;
 use crate::draw::{field, icon, pixels};
 use crate::font::Fonts;
 use crate::settings::{Control, Frame, Item, Panel, Part, SECTIONS, TextKind};
@@ -31,8 +31,8 @@ fn boxed(canvas: &mut Canvas, fonts: &mut Fonts, rect: Rect, text: &str, centere
     let (x, y, width, height) = pixels(rect);
     canvas.rect(x, y, width, height, face);
     let gap = height / 3;
-    let text = fit(text, width.saturating_sub(if centered { 0 } else { 2 * gap }) / fonts.cell_width);
-    let used = text.chars().map(cells).sum::<usize>() * fonts.cell_width;
+    let text = fonts.fit(text, width.saturating_sub(if centered { 0 } else { 2 * gap }));
+    let used = fonts.width(&text);
     let left = if centered { width.saturating_sub(used) / 2 } else { gap };
     canvas.text(fonts, x + left, y + height.saturating_sub(fonts.cell_height) / 2, &text, color);
 }
@@ -148,9 +148,10 @@ fn item(
         }
         Control::Help => note_y = row.y + 4.0 * scale,
         _ => {
-            let limit = (row.width * 0.47 - 20.0 * scale) as usize / fonts.cell_width;
+            let limit = (row.width * 0.47 - 20.0 * scale) as usize;
             let y = (first.y + (first.height - fonts.cell_height as f64) / 2.0) as usize;
-            canvas.text(fonts, x, y, &fit(&item.label, limit), theme.foreground);
+            let label = fonts.fit(&item.label, limit);
+            canvas.text(fonts, x, y, &label, theme.foreground);
         }
     }
     if !item.note.is_empty() {
@@ -232,7 +233,7 @@ fn control(
                 canvas.outline(x, y, width, height, line, border);
                 let gap = height / 3;
                 let place = (x + gap, y + (height - fonts.cell_height) / 2);
-                let limit = width.saturating_sub(2 * gap) / fonts.cell_width;
+                let limit = width.saturating_sub(2 * gap);
                 let preedit = if panel.focused { style.preedit } else { "" };
                 return Some(field(canvas, fonts, place, limit, &editing.input, preedit, theme, scale));
             }

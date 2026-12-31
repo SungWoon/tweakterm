@@ -8,7 +8,7 @@ use alacritty_terminal::vte::ansi::CursorShape;
 use image::RgbaImage;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 
-use crate::canvas::{Canvas, cells, fit};
+use crate::canvas::{Canvas, cells};
 use crate::draw_settings::{self, Style};
 use crate::font::Fonts;
 use crate::input::TextInput;
@@ -251,14 +251,15 @@ fn title_bar(
         }
         let right = pixels(strip.tab(index)).0 + width;
         let end = close.map_or(right - gap / 2, |close| close.x as usize);
-        let limit = end.saturating_sub(x + gap) / fonts.cell_width;
+        let limit = end.saturating_sub(x + gap);
         match look.renaming.filter(|_| selected) {
             Some(name) => {
                 canvas.outline(x + gap / 2, text_y - 3, end - x - gap / 2, fonts.cell_height + 6, 1, theme.muted(102));
                 typing = Some(field(canvas, fonts, (x + gap, text_y), limit, name, look.preedit, theme, scale));
             }
             None => {
-                canvas.text(fonts, x + gap, text_y, &fit(&tab.title(), limit), color);
+                let title = fonts.fit(&tab.title(), limit);
+                canvas.text(fonts, x + gap, text_y, &title, color);
             }
         }
         if let Some(close) = close {
@@ -303,19 +304,17 @@ pub fn field(
 ) -> (usize, usize, usize) {
     // Keep the caret in sight, because that is where typing happens.
     let before = format!("{}{preedit}", input.before_caret());
-    let mut room = limit.saturating_sub(1);
+    let mut room = limit.saturating_sub(fonts.cell_width) as f32;
     let kept = before.char_indices().rev().take_while(|(_, character)| {
-        let width = cells(*character);
-        let fits = width <= room;
-        room = room.saturating_sub(width);
-        fits
+        room -= fonts.advance(*character);
+        room >= 0.0
     });
     let start = kept.last().map_or(before.len(), |(at, _)| at);
     let shown = &before[start..];
-    let used = shown.chars().map(cells).sum::<usize>();
-    let after = fit(&input.text()[input.before_caret().len()..], limit.saturating_sub(used));
+    let used = fonts.width(shown);
+    let after = fonts.fit(&input.text()[input.before_caret().len()..], limit.saturating_sub(used));
     if input.is_selected() && preedit.is_empty() {
-        canvas.rect(x, y, used * fonts.cell_width, fonts.cell_height, theme.selection);
+        canvas.rect(x, y, used, fonts.cell_height, theme.selection);
     }
     let caret = canvas.text(fonts, x, y, shown, theme.foreground);
     canvas.text(fonts, caret, y, &after, theme.foreground);
@@ -353,17 +352,19 @@ fn search_bar(
     };
     let text_y = y + (height - fonts.cell_height) / 2;
     let end = look.strip.search(Some(Hit::SearchPrevious)).x as usize - gap / 2;
-    let count_x = end.saturating_sub(count.chars().map(cells).sum::<usize>() * fonts.cell_width);
+    let count_x = end.saturating_sub(fonts.width(&count));
     canvas.text(fonts, count_x, text_y, &count, theme.muted(180));
-    let limit = count_x.saturating_sub(x + 2 * gap) / fonts.cell_width;
+    let limit = count_x.saturating_sub(x + 2 * gap);
     if search.input.text().is_empty() && !(search.focused && !look.preedit.is_empty()) {
-        canvas.text(fonts, x + gap, text_y, &fit("출력에서 찾기", limit), theme.muted(110));
+        let hint = fonts.fit("출력에서 찾기", limit);
+        canvas.text(fonts, x + gap, text_y, &hint, theme.muted(110));
     }
     if search.focused {
         let place = (x + gap, text_y);
         return Some(field(canvas, fonts, place, limit, &search.input, look.preedit, theme, scale));
     }
-    canvas.text(fonts, x + gap, text_y, &fit(search.input.text(), limit), theme.muted(180));
+    let text = fonts.fit(search.input.text(), limit);
+    canvas.text(fonts, x + gap, text_y, &text, theme.muted(180));
     None
 }
 
@@ -385,17 +386,17 @@ fn menu(
         }
         // Names line up, whether or not a profile has an icon.
         let indent = (24.0 * look.strip.scale) as usize;
-        let text = fit(profile, width.saturating_sub(2 * gap + indent) / fonts.cell_width);
+        let text = fonts.fit(profile, width.saturating_sub(2 * gap + indent));
         canvas.text(fonts, x + gap + indent, y + (height - fonts.cell_height) / 2, &text, theme.foreground);
     }
 }
 
 fn toast(canvas: &mut Canvas, fonts: &mut Fonts, message: &str, theme: &Theme, scale: f64) {
     let gap = (12.0 * scale) as usize;
-    let limit = (canvas.width.saturating_sub(4 * gap)) / fonts.cell_width;
-    let lines: Vec<_> = message.lines().map(|line| fit(line, limit)).collect();
-    let longest = lines.iter().map(|line| line.chars().map(cells).sum::<usize>()).max().unwrap_or(0);
-    let (width, height) = (longest * fonts.cell_width + 2 * gap, lines.len() * fonts.cell_height + 2 * gap);
+    let limit = canvas.width.saturating_sub(4 * gap);
+    let lines: Vec<_> = message.lines().map(|line| fonts.fit(line, limit)).collect();
+    let longest = lines.iter().map(|line| fonts.width(line)).max().unwrap_or(0);
+    let (width, height) = (longest + 2 * gap, lines.len() * fonts.cell_height + 2 * gap);
     let (x, y) = (canvas.width.saturating_sub(width + gap), canvas.height.saturating_sub(height + gap));
     canvas.rect(x, y, width, height, theme.background);
     canvas.outline(x, y, width, height, scale.ceil() as usize, theme.muted(64));

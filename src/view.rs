@@ -41,7 +41,7 @@ use crate::win32;
 const TITLE: &str = "tweakterm";
 /// The number that build.rs gives the icon in the program file.
 const ICON: u16 = 1;
-const UI_FONT_SIZE: f64 = 12.0;
+const UI_FONT_SIZE: f32 = 12.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 const BLINK: Duration = Duration::from_millis(530);
 const TOAST: Duration = Duration::from_secs(8);
@@ -127,11 +127,11 @@ fn font_key(appearance: &Appearance, scale: f64) -> (String, f32, f32, f64) {
 }
 
 fn build_fonts((family, size, line_height, scale): &(String, f32, f32, f64)) -> Fonts {
-    Fonts::new(family, size * *scale as f32, *line_height)
+    Fonts::new(family, *size, *scale as f32, *line_height)
 }
 
 fn ui_fonts(scale: f64) -> Fonts {
-    Fonts::new("Monoplex KR", (UI_FONT_SIZE * scale) as f32, 1.0).with_icons()
+    Fonts::interface(UI_FONT_SIZE, scale as f32)
 }
 
 /// Held open for as long as the app runs; a second copy cannot open it.
