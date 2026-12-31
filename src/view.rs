@@ -981,7 +981,7 @@ impl View {
                 self.layout();
             }
             "find" => self.open_search(),
-            "minimize" => self.window.set_minimized(true),
+            "minimize" => win32::minimize(&self.window),
             "newWindow" => self.open_window(),
             "openSettings" => self.toggle_panel(),
             "openConfig" => self.open_config(),
@@ -1379,7 +1379,7 @@ impl View {
             Hit::NewTab => self.open_tab(None),
             Hit::Settings => self.toggle_panel(),
             Hit::Panel(part) => self.click_panel(part),
-            Hit::Minimize => self.window.set_minimized(true),
+            Hit::Minimize => win32::minimize(&self.window),
             Hit::Maximize => self.window.set_maximized(!self.window.is_maximized()),
             Hit::Close => self.done = true,
             _ => (),

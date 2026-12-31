@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, HWND};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Registry::{
@@ -93,6 +94,22 @@ pub fn work_area(monitor: &MonitorHandle) -> Option<Area> {
     let known = unsafe { GetMonitorInfoW(monitor.hmonitor() as _, &mut info) } != 0;
     let work = info.rcWork;
     known.then_some(Area { x: work.left, y: work.top, width: work.right - work.left, height: work.bottom - work.top })
+}
+
+/// Hides the window at once, without the animation that Windows shows for it.
+pub fn minimize(window: &Window) {
+    animate(window, false);
+    window.set_minimized(true);
+    animate(window, true);
+}
+
+fn animate(window: &Window, wanted: bool) {
+    let off = i32::from(!wanted);
+    // SAFETY: the value outlives the call and its size is given. A failure only leaves the animation on.
+    unsafe {
+        let value = (&raw const off).cast();
+        DwmSetWindowAttribute(handle(window), DWMWA_TRANSITIONS_FORCEDISABLED as u32, value, size_of_val(&off) as u32);
+    }
 }
 
 /// `opacity` runs from 0 to 1.
