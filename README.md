@@ -4,17 +4,29 @@
 
 ## 설치
 
-[Releases](https://github.com/SungWoon/tweakterm/releases/latest)에서 `tweakterm.exe`를 받아 실행하면 바로 쓸 수 있습니다. 64비트 Windows 10과 11용입니다.
+64비트 Windows 10과 11용입니다. PowerShell에 아래 한 줄을 붙여 넣으면 최신 버전을 받아 온전한지 확인하고, `Win+R`의 `tw`와 시작 메뉴에 등록합니다. 업데이트도 같은 명령으로 합니다.
 
-`Win+R`의 `tw`와 시작 메뉴에서 열려면 받은 폴더에서 등록합니다.
+```
+irm https://raw.githubusercontent.com/SungWoon/tweakterm/main/scripts/install.ps1 | iex
+```
+
+실행하는 내용은 [`scripts/install.ps1`](scripts/install.ps1)에서 볼 수 있습니다. 프로그램은 `%LOCALAPPDATA%\Programs\tweakterm`에 설치되고 관리자 권한은 필요하지 않습니다.
+
+### 직접 받기
+
+[Releases](https://github.com/SungWoon/tweakterm/releases/latest)에서 `tweakterm.exe`를 받아 실행하면 등록하지 않고도 쓸 수 있습니다. 코드 서명이 없어서 브라우저로 받은 파일은 처음 열 때 Windows가 경고할 수 있습니다. 그때는 `추가 정보` > `실행`을 누르거나, 받은 폴더에서 차단을 풉니다.
+
+```
+Unblock-File .\tweakterm.exe
+```
+
+받은 파일이 온전한지는 `Get-FileHash tweakterm.exe`의 결과를 릴리즈의 `SHA256SUMS.txt`와 비교해 확인하세요. `tw`와 시작 메뉴에 등록하려면 받은 폴더에서 실행합니다. 실행 파일을 설치 폴더에 복사하므로 받은 파일은 지워도 됩니다.
 
 ```
 .\tweakterm.exe --register
 ```
 
-실행 파일을 `%LOCALAPPDATA%\Programs\tweakterm`에 복사하므로 받은 파일은 지워도 됩니다. 새 버전을 받으면 다시 실행하세요. `--unregister`는 등록을 지우고 복사한 파일은 남겨 둡니다.
-
-실행 파일에 코드 서명이 없어서 처음 열 때 Windows가 경고할 수 있습니다. 받은 파일이 온전한지는 `Get-FileHash tweakterm.exe`의 결과를 릴리즈의 `SHA256SUMS.txt`와 비교해 확인하세요.
+`--unregister`는 등록을 지우고 복사한 파일은 남겨 둡니다.
 
 ## 실행 옵션
 
