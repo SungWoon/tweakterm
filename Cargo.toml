@@ -15,7 +15,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 softbuffer = { version = "0.4", default-features = false }
 swash = { version = "0.2", default-features = false, features = ["render", "scale", "std"] }
 unicode-width = "0.2"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Registry", "Win32_System_Console", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_System_Com"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Registry", "Win32_System_Console", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Controls_Dialogs", "Win32_Storage_FileSystem", "Win32_System_Com"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [profile.release]

@@ -27,6 +27,7 @@ use crate::crop::measure_rows;
 use crate::font::{Fonts, is_available};
 use crate::input::TextInput;
 use crate::keys::{self, Shortcut, shortcut_text};
+use crate::language::{self, tr};
 use crate::lines::{logical_line, search};
 use crate::links;
 use crate::options::Options;
@@ -497,6 +498,7 @@ impl View {
     }
 
     fn apply_config(&mut self) {
+        language::choose(self.config.language());
         self.toast = None;
         self.profiles = self.config.profiles();
         self.launches = launches(&self.config);
@@ -789,8 +791,13 @@ impl View {
             }
             Action::PickFile(path, kind) => self.pick(path, move |owner| {
                 let filter = match kind {
-                    FileKind::Image => "그림\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0",
-                    FileKind::Icon => "아이콘\0*.ico;*.png;*.jpg;*.jpeg;*.exe\0",
+                    FileKind::Image => tr([
+                        "Images\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0",
+                        "그림\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp\0",
+                    ]),
+                    FileKind::Icon => {
+                        tr(["Icons\0*.ico;*.png;*.jpg;*.jpeg;*.exe\0", "아이콘\0*.ico;*.png;*.jpg;*.jpeg;*.exe\0"])
+                    }
                 };
                 win32::pick_file(owner, filter).map(Value::from)
             }),
@@ -1006,7 +1013,7 @@ impl View {
         let next = if wanted.is_some() { Some(&current) } else { screens.get((at + 1) % screens.len().max(1)) };
         let (Some(from), Some(to)) = (win32::work_area(&current), next.and_then(win32::work_area)) else { return };
         if wanted.is_none() && from == to {
-            return self.show_toast("다른 모니터가 없습니다.".into());
+            return self.show_toast(tr(["There is no other monitor.", "다른 모니터가 없습니다."]).into());
         }
         self.window.set_maximized(false);
         let outer = |window: &Window| {

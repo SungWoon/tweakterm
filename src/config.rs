@@ -116,7 +116,11 @@ fn window_rule(key: &str, value: &Value) -> Option<bool> {
 }
 
 fn behavior_rule(key: &str, value: &Value) -> Option<bool> {
-    matches!(key, "restoreTabs" | "notifications").then(|| value.is_boolean())
+    Some(match key {
+        "restoreTabs" | "notifications" => value.is_boolean(),
+        "language" => matches!(value.as_str(), Some("auto" | "en" | "ko")),
+        _ => return None,
+    })
 }
 
 fn launch_rule(key: &str, value: &Value) -> Option<bool> {
@@ -345,6 +349,12 @@ impl Config {
     pub fn new_tab_profile(&self) -> Option<&str> {
         let name = self.user.get("newTabProfile")?.as_str()?;
         self.profile_map().contains_key(name).then_some(name)
+    }
+
+    /// The language of the app itself: "auto", "en" or "ko".
+    pub fn language(&self) -> &str {
+        let chosen = self.user.get("behavior").and_then(|behavior| behavior.get("language"));
+        chosen.and_then(Value::as_str).unwrap_or("auto")
     }
 
     pub fn resolve(&self, requested: Option<&str>) -> Settings {

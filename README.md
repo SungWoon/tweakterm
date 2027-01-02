@@ -48,6 +48,8 @@
 
 첫 실행 때 `%USERPROFILE%\.tweakterm\config.json`이 생깁니다. 저장하면 열린 창에 바로 반영됩니다. 잘못된 값은 창 오른쪽 아래에 표시되고 기본값이 쓰입니다.
 
+앱의 문구는 영어로 나오고, 한국어 Windows에서는 한글로 나옵니다. 설정의 `동작` > `Language / 언어`(`behavior.language`)에서 `auto`(Windows와 같게), `en`, `ko` 중에 고릅니다. 오류 메시지는 항상 영어입니다.
+
 `appearance`는 전체 프로필에 적용되고, `profiles.<이름>.appearance`에 쓴 값이 우선합니다.
 
 `window`의 `cols`, `rows`는 창 크기입니다. 글자 수와 줄 수로 적고, 숨긴 줄은 세지 않습니다. 새 창은 이 크기로 열리고, 값을 바꾸면 열린 창도 그 크기로 바뀝니다.
@@ -123,6 +125,7 @@ Electron으로 만든 이전 버전은 [`electron`](https://github.com/SungWoon/
 
 - `config.rs` 설정 읽기와 검사, `options.rs` 실행 옵션
 - `view.rs` 창과 입력, `draw.rs` 그리기, `strip.rs` 제목 표시줄 배치
+- `language.rs` 화면 문구의 언어 선택
 - `settings.rs` 설정 화면의 내용과 배치, `draw_settings.rs` 설정 화면 그리기
 - `font.rs` 글꼴, `picture.rs` 배경 이미지와 아이콘, `win32.rs` 등록과 대화 상자
 - `lines.rs` 여러 줄로 나뉜 출력 합치기와 찾기, `links.rs` 주소와 경로 찾기

@@ -10,6 +10,7 @@ mod draw_settings;
 mod font;
 mod input;
 mod keys;
+mod language;
 mod lines;
 mod links;
 mod options;
@@ -29,17 +30,21 @@ use winit::event_loop::EventLoop;
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = options::parse(std::env::args().skip(1))?;
+    let file = match &options.config {
+        Some(file) => std::path::absolute(file)?,
+        None => std::env::home_dir().ok_or("no home folder")?.join(".tweakterm").join("config.json"),
+    };
     if let Some(register) = options.register {
+        // Without a config the language follows Windows. Registering does not create one.
+        let config = file.exists().then(|| config::Config::open(&file)).transpose()?;
+        language::choose(config.as_ref().map_or("auto", |config| config.language()));
         let registration = win32::Registration::of_user()?;
         let done = if register { registration.add() } else { registration.remove() }?;
         win32::show_message(&done, false);
         return Ok(());
     }
-    let file = match &options.config {
-        Some(file) => std::path::absolute(file)?,
-        None => std::env::home_dir().ok_or("no home folder")?.join(".tweakterm").join("config.json"),
-    };
     let config = config::Config::open(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+    language::choose(config.language());
     for name in ["WT_SESSION", "WT_PROFILE_ID", "TERM_PROGRAM_VERSION"] {
         // SAFETY: no other thread has been started yet.
         unsafe { std::env::remove_var(name) };

@@ -27,6 +27,7 @@ use winit::platform::windows::MonitorHandleExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
+use crate::language::tr;
 use crate::place::Area;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -246,7 +247,14 @@ impl Registration {
         if result != 0 {
             return Err(format!("could not register tw: Windows error {result}"));
         }
-        Ok(format!("Win+R에 tw를 입력하거나 시작 메뉴에서 tweakterm을 찾아 열 수 있습니다.\n\n{}", program.display()))
+        Ok(format!(
+            "{}\n\n{}",
+            tr([
+                "Registered. Open it by typing tw in Win+R or finding tweakterm in the Start menu.",
+                "등록했습니다. Win+R에 tw를 입력하거나 시작 메뉴에서 tweakterm을 찾아 열 수 있습니다."
+            ]),
+            program.display()
+        ))
     }
 
     pub fn remove(&self) -> Result<String, String> {
@@ -255,7 +263,11 @@ impl Registration {
         }
         // SAFETY: the string ends with a zero and outlives the call.
         unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wide(&self.run_key).as_ptr()) };
-        Ok(format!("등록을 지웠습니다. 프로그램 파일은 남아 있습니다.\n\n{}", self.program.display()))
+        Ok(format!(
+            "{}\n\n{}",
+            tr(["Unregistered. The program file is still there.", "등록을 지웠습니다. 프로그램 파일은 남아 있습니다."]),
+            self.program.display()
+        ))
     }
 }
 

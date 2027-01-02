@@ -5,97 +5,105 @@ use winit::keyboard::NamedKey;
 use crate::canvas::cells;
 use crate::config::{Config, KeyPath, color};
 use crate::input::TextInput;
+use crate::language::{Words, tr};
 use crate::strip::Rect;
 use crate::theme::SCHEME_COLORS;
 
-pub const SECTIONS: [&str; 5] = ["모양", "색", "프로필", "동작", "단축키"];
-const FONTS: [(&str, &str); 4] = [
-    ("Monoplex KR", "Monoplex KR (앱에 포함)"),
-    ("D2Coding", "D2Coding (앱에 포함)"),
-    ("Cascadia Mono", "Cascadia Mono"),
-    ("Consolas", "Consolas"),
+pub const SECTIONS: [Words; 5] =
+    [["Look", "모양"], ["Colors", "색"], ["Profiles", "프로필"], ["Behavior", "동작"], ["Shortcuts", "단축키"]];
+const FONTS: [(&str, Words); 4] = [
+    ("Monoplex KR", ["Monoplex KR (included)", "Monoplex KR (앱에 포함)"]),
+    ("D2Coding", ["D2Coding (included)", "D2Coding (앱에 포함)"]),
+    ("Cascadia Mono", ["Cascadia Mono"; 2]),
+    ("Consolas", ["Consolas"; 2]),
 ];
 const FONT_FALLBACKS: [&str; 4] = ["Cascadia Mono", "Consolas", "Malgun Gothic", "monospace"];
-const HIDING: [(&str, &str); 5] = [
-    ("autoHide", "입력 상자 아래 자동으로 숨기기"),
-    ("autoHideKeep", "자동으로 숨길 때 남길 줄 수"),
-    ("hideTop", "위에서 숨길 줄 수"),
-    ("hideBottom", "아래에서 숨길 줄 수"),
-    ("revealCursor", "커서가 숨긴 줄에 있으면 보이기"),
+const HIDING: [(&str, Words); 5] = [
+    ("autoHide", ["Auto-hide below the input box", "입력 상자 아래 자동으로 숨기기"]),
+    ("autoHideKeep", ["Rows to keep when auto-hiding", "자동으로 숨길 때 남길 줄 수"]),
+    ("hideTop", ["Rows to hide at the top", "위에서 숨길 줄 수"]),
+    ("hideBottom", ["Rows to hide at the bottom", "아래에서 숨길 줄 수"]),
+    ("revealCursor", ["Show hidden rows at the cursor", "커서가 숨긴 줄에 있으면 보이기"]),
 ];
-const WINDOW: [(&str, &str); 5] = [
-    ("titleBar", "제목 표시줄과 탭"),
-    ("padding", "안쪽 여백(px)"),
-    ("opacity", "창 투명도"),
-    ("backgroundImage", "배경 이미지"),
-    ("backgroundImageOpacity", "배경 이미지 진하기"),
+const WINDOW: [(&str, Words); 5] = [
+    ("titleBar", ["Title bar and tabs", "제목 표시줄과 탭"]),
+    ("padding", ["Padding (px)", "안쪽 여백(px)"]),
+    ("opacity", ["Window opacity", "창 투명도"]),
+    ("backgroundImage", ["Background image", "배경 이미지"]),
+    ("backgroundImageOpacity", ["Background image opacity", "배경 이미지 진하기"]),
 ];
-const TEXT: [(&str, &str); 7] = [
-    ("colorScheme", "색상표"),
-    ("fontFamily", "글꼴 (앞에서부터 우선)"),
-    ("fontSize", "글자 크기"),
-    ("lineHeight", "줄 간격"),
-    ("cursorStyle", "커서 모양"),
-    ("cursorBlink", "커서 깜빡임"),
-    ("scrollback", "스크롤로 되돌려 볼 줄 수"),
+const TEXT: [(&str, Words); 7] = [
+    ("colorScheme", ["Color scheme", "색상표"]),
+    ("fontFamily", ["Fonts (first one wins)", "글꼴 (앞에서부터 우선)"]),
+    ("fontSize", ["Font size", "글자 크기"]),
+    ("lineHeight", ["Line height", "줄 간격"]),
+    ("cursorStyle", ["Cursor shape", "커서 모양"]),
+    ("cursorBlink", ["Blinking cursor", "커서 깜빡임"]),
+    ("scrollback", ["Scrollback rows", "스크롤로 되돌려 볼 줄 수"]),
 ];
-const COLOR_LABELS: [&str; 20] = [
-    "배경",
-    "글자",
-    "커서",
-    "선택 영역",
-    "검정",
-    "빨강",
-    "초록",
-    "노랑",
-    "파랑",
-    "자홍",
-    "청록",
-    "흰색",
-    "밝은 검정",
-    "밝은 빨강",
-    "밝은 초록",
-    "밝은 노랑",
-    "밝은 파랑",
-    "밝은 자홍",
-    "밝은 청록",
-    "밝은 흰색",
+const COLOR_LABELS: [Words; 20] = [
+    ["Background", "배경"],
+    ["Text", "글자"],
+    ["Cursor", "커서"],
+    ["Selection", "선택 영역"],
+    ["Black", "검정"],
+    ["Red", "빨강"],
+    ["Green", "초록"],
+    ["Yellow", "노랑"],
+    ["Blue", "파랑"],
+    ["Magenta", "자홍"],
+    ["Cyan", "청록"],
+    ["White", "흰색"],
+    ["Bright black", "밝은 검정"],
+    ["Bright red", "밝은 빨강"],
+    ["Bright green", "밝은 초록"],
+    ["Bright yellow", "밝은 노랑"],
+    ["Bright blue", "밝은 파랑"],
+    ["Bright magenta", "밝은 자홍"],
+    ["Bright cyan", "밝은 청록"],
+    ["Bright white", "밝은 흰색"],
 ];
-const BEHAVIOR: [(&str, &str, &str); 2] = [
+const BEHAVIOR: [(&str, Words, Words); 2] = [
     (
         "restoreTabs",
-        "이전 탭 다시 열기",
-        "시작할 때 지난번 탭의 순서, 이름, 프로필, 폴더를 되살립니다. 실행 중이던 프로그램은 새로 시작합니다.",
+        ["Reopen the last tabs", "이전 탭 다시 열기"],
+        [
+            "Brings back the order, names, profiles and folders of the tabs at startup. Programs that were running start anew.",
+            "시작할 때 지난번 탭의 순서, 이름, 프로필, 폴더를 되살립니다. 실행 중이던 프로그램은 새로 시작합니다.",
+        ],
     ),
     (
         "notifications",
-        "작업 완료 알림",
-        "보고 있지 않은 탭에서 claude가 답변을 끝내거나 확인을 기다리면 탭에 점을 표시하고 작업 표시줄 아이콘을 깜빡입니다.",
+        ["Notify when work is done", "작업 완료 알림"],
+        [
+            "Puts a dot on the tab and flashes the taskbar icon when claude finishes an answer or waits for approval in a tab you are not looking at.",
+            "보고 있지 않은 탭에서 claude가 답변을 끝내거나 확인을 기다리면 탭에 점을 표시하고 작업 표시줄 아이콘을 깜빡입니다.",
+        ],
     ),
 ];
-const KEYS: [(&str, &str); 22] = [
-    ("newTab", "새 탭"),
-    ("closeTab", "탭 닫기"),
-    ("nextTab", "다음 탭"),
-    ("previousTab", "이전 탭"),
-    ("renameTab", "탭 이름 바꾸기"),
-    ("moveTabLeft", "탭을 왼쪽으로"),
-    ("moveTabRight", "탭을 오른쪽으로"),
-    ("find", "출력에서 찾기"),
-    ("toggleHide", "줄 숨김 켜기/끄기"),
-    ("toggleTitleBar", "제목 표시줄 켜기/끄기"),
-    ("minimize", "창 내리기"),
-    ("windowTopLeft", "창을 왼쪽 위 구석으로"),
-    ("windowTopRight", "창을 오른쪽 위 구석으로"),
-    ("windowBottomLeft", "창을 왼쪽 아래 구석으로"),
-    ("windowBottomRight", "창을 오른쪽 아래 구석으로"),
-    ("windowCenter", "창을 화면 가운데로"),
-    ("windowNextMonitor", "창을 다음 모니터로"),
-    ("newWindow", "새 창"),
-    ("openSettings", "설정 화면"),
-    ("openConfig", "설정 파일 열기"),
-    ("copy", "복사"),
-    ("paste", "붙여넣기"),
+const KEYS: [(&str, Words); 22] = [
+    ("newTab", ["New tab", "새 탭"]),
+    ("closeTab", ["Close tab", "탭 닫기"]),
+    ("nextTab", ["Next tab", "다음 탭"]),
+    ("previousTab", ["Previous tab", "이전 탭"]),
+    ("renameTab", ["Rename tab", "탭 이름 바꾸기"]),
+    ("moveTabLeft", ["Move tab left", "탭을 왼쪽으로"]),
+    ("moveTabRight", ["Move tab right", "탭을 오른쪽으로"]),
+    ("find", ["Find in output", "출력에서 찾기"]),
+    ("toggleHide", ["Turn row hiding on or off", "줄 숨김 켜기/끄기"]),
+    ("toggleTitleBar", ["Show or hide the title bar", "제목 표시줄 켜기/끄기"]),
+    ("minimize", ["Minimize window", "창 내리기"]),
+    ("windowTopLeft", ["Window to the top left", "창을 왼쪽 위 구석으로"]),
+    ("windowTopRight", ["Window to the top right", "창을 오른쪽 위 구석으로"]),
+    ("windowBottomLeft", ["Window to the bottom left", "창을 왼쪽 아래 구석으로"]),
+    ("windowBottomRight", ["Window to the bottom right", "창을 오른쪽 아래 구석으로"]),
+    ("windowCenter", ["Window to the center", "창을 화면 가운데로"]),
+    ("windowNextMonitor", ["Window to the next monitor", "창을 다음 모니터로"]),
+    ("newWindow", ["New window", "새 창"]),
+    ("openSettings", ["Settings", "설정 화면"]),
+    ("openConfig", ["Open the config file", "설정 파일 열기"]),
+    ("copy", ["Copy", "복사"]),
+    ("paste", ["Paste", "붙여넣기"]),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -386,7 +394,7 @@ fn control(config: &Config, key: &str, value: &Value, path: &KeyPath) -> Control
         Value::Bool(on) => Control::Toggle(*on),
         _ => Control::Text {
             value: value.as_str().unwrap_or_default().into(),
-            placeholder: "없음",
+            placeholder: tr(["None", "없음"]),
             kind: TextKind::Plain,
         },
     }
@@ -399,43 +407,63 @@ fn font_item(config: &Config, scope: Option<&str>) -> Item {
     let options = FONTS.iter().map(|(name, label)| {
         let rest = FONT_FALLBACKS.into_iter().filter(|other| other != name);
         let list = std::iter::once(*name).chain(rest).collect::<Vec<_>>().join(", ");
-        (label.to_string(), Action::Set(path.clone(), Some(json!(list))))
+        (tr(*label).to_owned(), Action::Set(path.clone(), Some(json!(list))))
     });
     let mut options: Vec<_> = options.collect();
-    options.push(("직접 입력".into(), Action::Nothing));
+    options.push((tr(["Typed below", "직접 입력"]).into(), Action::Nothing));
     let selected = FONTS.iter().position(|(name, _)| *name == first).unwrap_or(FONTS.len());
-    Item::new("글꼴 고르기", Control::Choice { options, selected: Some(selected) }, Vec::new())
+    Item::new(tr(["Font", "글꼴 고르기"]), Control::Choice { options, selected: Some(selected) }, Vec::new())
 }
 
 fn appearance_items(config: &Config, scope: Option<&str>, active: &str) -> Vec<Item> {
     let profiles = config.profiles();
-    let mut options = vec![("모든 프로필".to_owned(), Action::Scope(None))];
-    options.extend(profiles.iter().map(|name| (format!("{name} 프로필만"), Action::Scope(Some(name.clone())))));
+    let mut options = vec![(tr(["All profiles", "모든 프로필"]).to_owned(), Action::Scope(None))];
+    options.extend(
+        profiles
+            .iter()
+            .map(|name| (tr(["Only {}", "{} 프로필만"]).replace("{}", name), Action::Scope(Some(name.clone())))),
+    );
     let selected = scope.and_then(|scope| profiles.iter().position(|name| name == scope)).map_or(0, |at| at + 1);
-    let mut items = vec![Item::new("적용 대상", Control::Choice { options, selected: Some(selected) }, Vec::new())];
-    for (title, fields) in [("줄 숨김", &HIDING[..]), ("창", &WINDOW), ("글자", &TEXT)] {
+    let mut items = vec![Item::new(
+        tr(["Applies to", "적용 대상"]),
+        Control::Choice { options, selected: Some(selected) },
+        Vec::new(),
+    )];
+    for (title, fields) in
+        [(tr(["Row hiding", "줄 숨김"]), &HIDING[..]), (tr(["Window", "창"]), &WINDOW), (tr(["Text", "글자"]), &TEXT)]
+    {
         items.push(Item::heading(title));
         for (key, label) in fields {
             if *key == "fontFamily" {
                 items.push(font_item(config, scope));
             }
             let (path, value, can_reset) = appearance_entry(config, scope, key);
-            let mut item = Item::new(label, control(config, key, &value, &path), path.clone());
+            let mut item = Item::new(tr(*label), control(config, key, &value, &path), path.clone());
             item.can_reset = can_reset;
             if *key == "backgroundImage" {
-                item = item.button("찾기", Action::PickFile(path, FileKind::Image));
+                item = item.button(tr(["Browse", "찾기"]), Action::PickFile(path, FileKind::Image));
             }
             if scope.is_none() && appearance_entry(config, Some(active), key).2 {
-                item.note = format!("현재 탭은 {active} 프로필에 따로 정한 값을 씁니다");
+                item.note = tr([
+                    "The current tab uses the value set for the {} profile",
+                    "현재 탭은 {} 프로필에 따로 정한 값을 씁니다",
+                ])
+                .replace("{}", active);
             }
             items.push(item);
         }
     }
-    items.push(Item::heading("창 크기 (모든 프로필)"));
-    for (key, label) in [("cols", "가로(글자 수)"), ("rows", "세로(줄 수, 숨긴 줄 제외)")] {
+    items.push(Item::heading(tr(["Window size (all profiles)", "창 크기 (모든 프로필)"])));
+    for (key, label) in [
+        ("cols", tr(["Width (columns)", "가로(글자 수)"])),
+        ("rows", tr(["Height (visible rows)", "세로(줄 수, 숨긴 줄 제외)"])),
+    ] {
         items.push(global_item(config, "window", key, label));
     }
-    items.push(Item::new("", Control::None, Vec::new()).button("지금 창 크기로 저장", Action::SaveGrid));
+    items.push(
+        Item::new("", Control::None, Vec::new())
+            .button(tr(["Save the current size", "지금 창 크기로 저장"]), Action::SaveGrid),
+    );
     items
 }
 
@@ -452,20 +480,28 @@ fn global_item(config: &Config, section: &str, key: &str, label: &str) -> Item {
 fn color_items(config: &Config, scheme: &str) -> Vec<Item> {
     let names = config.schemes();
     let options = names.iter().map(|name| (name.clone(), Action::Scheme(name.clone())));
-    let mut items = vec![Item::new("편집할 색상표", choice(options, |name| name == scheme), Vec::new())];
+    let mut items =
+        vec![Item::new(tr(["Scheme to edit", "편집할 색상표"]), choice(options, |name| name == scheme), Vec::new())];
     let colors = config.scheme_colors(scheme);
     for (key, label) in SCHEME_COLORS.iter().zip(COLOR_LABELS) {
         let value = colors.get(*key).and_then(Value::as_str).unwrap_or_default();
-        items.push(Item::text(label, value, "", TextKind::Color, path(&["colorSchemes", scheme, key])));
+        items.push(Item::text(tr(label), value, "", TextKind::Color, path(&["colorSchemes", scheme, key])));
     }
     let own = path(&["colorSchemes", scheme]);
     if config.user_value(&own).is_some() {
         let built_in = config.default_value(&own).is_some();
-        let label = if built_in { "원래 색으로 되돌리기" } else { "이 색상표 삭제" };
+        let label = if built_in {
+            tr(["Restore the original colors", "원래 색으로 되돌리기"])
+        } else {
+            tr(["Delete this scheme", "이 색상표 삭제"])
+        };
         items.push(Item::new("", Control::None, Vec::new()).button(label, Action::Set(own, None)));
     }
     let kind = TextKind::Name(Box::new(Action::AddScheme));
-    items.push(Item::text("새 색상표 이름", "", "", kind, Vec::new()).button("복사해서 추가", Action::AddScheme));
+    items.push(
+        Item::text(tr(["Name of a new scheme", "새 색상표 이름"]), "", "", kind, Vec::new())
+            .button(tr(["Add a copy", "복사해서 추가"]), Action::AddScheme),
+    );
     items
 }
 
@@ -476,14 +512,22 @@ fn profile_items(config: &Config) -> Vec<Item> {
     let default = default.and_then(Value::as_str).unwrap_or_default();
     let options = names.iter().map(|name| (name.clone(), Action::Set(default_path.clone(), Some(json!(name)))));
     let new_tab_path = path(&["newTabProfile"]);
-    let mut new_tab = vec![("현재 탭과 같게".to_owned(), Action::Set(new_tab_path.clone(), None))];
+    let mut new_tab =
+        vec![(tr(["Same as the current tab", "현재 탭과 같게"]).to_owned(), Action::Set(new_tab_path.clone(), None))];
     new_tab.extend(names.iter().map(|name| (name.clone(), Action::Set(new_tab_path.clone(), Some(json!(name))))));
     let selected = config.new_tab_profile().and_then(|chosen| names.iter().position(|name| name == chosen));
     let new_tab = Control::Choice { options: new_tab, selected: Some(selected.map_or(0, |at| at + 1)) };
     let mut items = vec![
-        Item::new("시작할 때 열 프로필", choice(options, |name| name == default), Vec::new()),
-        Item::new("새 탭으로 열 프로필", new_tab, Vec::new()),
-        Item::help("실행 파일, 인수, 시작 폴더는 새로 여는 탭부터 적용됩니다."),
+        Item::new(
+            tr(["Profile at startup", "시작할 때 열 프로필"]),
+            choice(options, |name| name == default),
+            Vec::new(),
+        ),
+        Item::new(tr(["Profile for new tabs", "새 탭으로 열 프로필"]), new_tab, Vec::new()),
+        Item::help(tr([
+            "Program, arguments and start folder apply to tabs opened from now on.",
+            "실행 파일, 인수, 시작 폴더는 새로 여는 탭부터 적용됩니다.",
+        ])),
     ];
     for name in &names {
         let profile = config.profile(name);
@@ -494,34 +538,60 @@ fn profile_items(config: &Config) -> Vec<Item> {
             value("args").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
         let arguments = join_arguments(&arguments);
         items.push(Item::heading(name));
-        items.push(Item::text("실행 파일", text("command"), "", TextKind::Required, place("command")));
-        let hint = "공백으로 구분, \"\"로 묶기";
-        items.push(Item::text("인수", &arguments, hint, TextKind::Arguments, place("args")));
-        items.push(Item::text("시작 폴더", text("cwd"), "tw를 실행한 폴더", TextKind::Optional, place("cwd")));
-        let icon = Item::text("탭 아이콘", text("icon"), "실행 파일의 아이콘", TextKind::Optional, place("icon"));
-        items.push(icon.button("찾기", Action::PickFile(place("icon"), FileKind::Icon)));
+        items.push(Item::text(tr(["Program", "실행 파일"]), text("command"), "", TextKind::Required, place("command")));
+        let hint = tr(["Split by spaces, quote with \"\"", "공백으로 구분, \"\"로 묶기"]);
+        items.push(Item::text(tr(["Arguments", "인수"]), &arguments, hint, TextKind::Arguments, place("args")));
+        items.push(Item::text(
+            tr(["Start folder", "시작 폴더"]),
+            text("cwd"),
+            tr(["Where tw was started", "tw를 실행한 폴더"]),
+            TextKind::Optional,
+            place("cwd"),
+        ));
+        let icon = Item::text(
+            tr(["Tab icon", "탭 아이콘"]),
+            text("icon"),
+            tr(["Icon of the program", "실행 파일의 아이콘"]),
+            TextKind::Optional,
+            place("icon"),
+        );
+        items.push(icon.button(tr(["Browse", "찾기"]), Action::PickFile(place("icon"), FileKind::Icon)));
         if name != default {
             let remove = Action::Set(path(&["profiles", name]), None);
-            items.push(Item::new("", Control::None, Vec::new()).button("이 프로필 삭제", remove));
+            items.push(
+                Item::new("", Control::None, Vec::new()).button(tr(["Delete this profile", "이 프로필 삭제"]), remove),
+            );
         }
     }
-    items.push(Item::heading("새 프로필"));
+    items.push(Item::heading(tr(["New profile", "새 프로필"])));
     let kind = TextKind::Name(Box::new(Action::AddProfile));
-    items.push(Item::text("새 프로필 이름", "", "", kind, Vec::new()).button("추가", Action::AddProfile));
+    items.push(
+        Item::text(tr(["Name of the new profile", "새 프로필 이름"]), "", "", kind, Vec::new())
+            .button(tr(["Add", "추가"]), Action::AddProfile),
+    );
     items
 }
 
 fn behavior_items(config: &Config) -> Vec<Item> {
-    let item = |(key, label, help): &(&str, &str, &str)| Item {
-        note: help.to_string(),
+    let item = |(key, label, help): &(&str, Words, Words)| Item {
+        note: tr(*help).into(),
         can_reset: false,
-        ..global_item(config, "behavior", key, label)
+        ..global_item(config, "behavior", key, tr(*label))
     };
-    BEHAVIOR.iter().map(item).collect()
+    let path = path(&["behavior", "language"]);
+    let options = [("auto", tr(["Same as Windows", "Windows와 같게"])), ("en", "English"), ("ko", "한국어")];
+    let selected = options.iter().position(|(name, _)| *name == config.language());
+    let options = options.map(|(name, label)| (label.to_owned(), Action::Set(path.clone(), Some(json!(name)))));
+    let language = Control::Choice { options: options.into(), selected };
+    // Both names, so that it can be found in a language one cannot read.
+    std::iter::once(Item::new("Language / 언어", language, path)).chain(BEHAVIOR.iter().map(item)).collect()
 }
 
 fn key_items(config: &Config) -> Vec<Item> {
-    let mut items = vec![Item::help("칸을 누르고 새 단축키를 입력하세요. Backspace는 단축키를 없앱니다.")];
+    let mut items = vec![Item::help(tr([
+        "Click a field and press the new shortcut. Backspace removes it.",
+        "칸을 누르고 새 단축키를 입력하세요. Backspace는 단축키를 없앱니다.",
+    ]))];
     let shortcut = |key: &str| {
         let path = path(&["keys", key]);
         let base = config.default_value(&path).and_then(Value::as_str).unwrap_or_default();
@@ -532,9 +602,13 @@ fn key_items(config: &Config) -> Vec<Item> {
     for (key, label) in KEYS {
         let (path, value, can_reset) = shortcut(key);
         let shared = !value.is_empty() && used.iter().filter(|other| **other == value).count() > 1;
-        let mut item = Item::new(label, Control::Shortcut(value), path);
+        let mut item = Item::new(tr(label), Control::Shortcut(value), path);
         item.can_reset = can_reset;
-        item.note = if shared { "다른 동작과 겹칩니다".into() } else { String::new() };
+        item.note = if shared {
+            tr(["Another action uses this too", "다른 동작과 겹칩니다"]).into()
+        } else {
+            String::new()
+        };
         items.push(item);
     }
     items
@@ -668,10 +742,10 @@ impl Panel {
     /// The name for a new profile or color scheme, if it can be used.
     pub fn new_name(&mut self, taken: &[String]) -> Result<String, &'static str> {
         if self.name.is_empty() {
-            return Err("이름을 입력하세요");
+            return Err(tr(["Type a name", "이름을 입력하세요"]));
         }
         if self.name == "__proto__" || taken.contains(&self.name) {
-            return Err("이미 있거나 쓸 수 없는 이름입니다");
+            return Err(tr(["That name is taken or cannot be used", "이미 있거나 쓸 수 없는 이름입니다"]));
         }
         Ok(std::mem::take(&mut self.name))
     }
@@ -716,7 +790,7 @@ impl Panel {
     }
 
     pub fn file_button(&self, frame: &Frame) -> Rect {
-        let width = button_width("파일 열기", frame);
+        let width = button_width(tr(["Open file", "파일 열기"]), frame);
         let height = 26.0 * frame.scale;
         let x = self.close_button(frame).x - width - 4.0 * frame.scale;
         Rect { x, y: frame.rect.y + (header(frame) - height) / 2.0, width, height }
@@ -954,21 +1028,21 @@ mod tests {
     #[test]
     fn typed_values_are_checked_before_they_are_saved() {
         let (_, mut panel) = panel("{}", 0);
-        assert_eq!(type_into(&mut panel, "글자 크기", "18"), set(&["appearance", "fontSize"], json!(18)));
-        assert_eq!(type_into(&mut panel, "글자 크기", "500"), None);
+        assert_eq!(type_into(&mut panel, "Font size", "18"), set(&["appearance", "fontSize"], json!(18)));
+        assert_eq!(type_into(&mut panel, "Font size", "500"), None);
         assert!(panel.editing.as_ref().unwrap().invalid);
         assert_eq!(panel.finish(false), None);
         assert!(panel.editing.is_none());
-        assert_eq!(type_into(&mut panel, "위에서 숨길 줄 수", "1.5"), None);
+        assert_eq!(type_into(&mut panel, "Rows to hide at the top", "1.5"), None);
     }
 
     #[test]
     fn numbers_step_within_their_bounds() {
         let (_, mut panel) = panel(r#"{"appearance":{"opacity":0.95}}"#, 0);
-        let opacity = index(&panel, "창 투명도");
+        let opacity = index(&panel, "Window opacity");
         assert_eq!(panel.click(Part::More(opacity)), set(&["appearance", "opacity"], json!(1)));
         assert_eq!(panel.click(Part::Less(opacity)), set(&["appearance", "opacity"], json!(0.9)));
-        let top = index(&panel, "위에서 숨길 줄 수");
+        let top = index(&panel, "Rows to hide at the top");
         assert_eq!(panel.click(Part::Less(top)), set(&["appearance", "hideTop"], json!(0)));
     }
 
@@ -977,19 +1051,19 @@ mod tests {
         let (config, mut panel) = panel("{}", 0);
         panel.set_scope(Some("claude".into()));
         panel.refresh(&config, "pwsh");
-        let bottom = &panel.items[index(&panel, "아래에서 숨길 줄 수")];
+        let bottom = &panel.items[index(&panel, "Rows to hide at the bottom")];
         assert!(bottom.can_reset);
         assert_eq!(bottom.path, path(&["profiles", "claude", "appearance", "hideBottom"]));
         let (_, shared) = (config, Panel::open(&Config::from_source("{}"), "claude"));
-        assert!(!shared.items[index(&shared, "아래에서 숨길 줄 수")].note.is_empty());
+        assert!(!shared.items[index(&shared, "Rows to hide at the bottom")].note.is_empty());
     }
 
     #[test]
     fn new_names_must_be_free() {
         let (config, mut panel) = panel("{}", 2);
-        assert_eq!(type_into(&mut panel, "새 프로필 이름", "cmd"), Some(Action::AddProfile));
+        assert_eq!(type_into(&mut panel, "Name of the new profile", "cmd"), Some(Action::AddProfile));
         assert!(panel.new_name(&config.profiles()).is_err());
-        assert_eq!(type_into(&mut panel, "새 프로필 이름", " git "), Some(Action::AddProfile));
+        assert_eq!(type_into(&mut panel, "Name of the new profile", " git "), Some(Action::AddProfile));
         assert_eq!(panel.new_name(&config.profiles()), Ok("git".into()));
         assert!(panel.new_name(&config.profiles()).is_err());
     }
@@ -998,10 +1072,10 @@ mod tests {
     fn colors_are_saved_in_one_form() {
         let (_, mut panel) = panel("{}", 1);
         assert_eq!(
-            type_into(&mut panel, "배경", "AABBCC"),
+            type_into(&mut panel, "Background", "AABBCC"),
             set(&["colorSchemes", "midnight", "background"], json!("#aabbcc"))
         );
-        assert_eq!(type_into(&mut panel, "배경", "#12"), None);
+        assert_eq!(type_into(&mut panel, "Background", "#12"), None);
     }
 
     #[test]
@@ -1017,7 +1091,7 @@ mod tests {
         let (_, panel) = panel(r#"{"keys":{"copy":"Ctrl+V"}}"#, 4);
         let marked: Vec<_> =
             panel.items[1..].iter().filter(|item| !item.note.is_empty()).map(|item| &item.label).collect();
-        assert_eq!(marked, ["복사", "붙여넣기"]);
+        assert_eq!(marked, ["Copy", "Paste"]);
     }
 
     #[test]
@@ -1038,7 +1112,7 @@ mod tests {
         }
         let (_, mut panel) = panel("{}", 0);
         panel.scroll(200.0, &FRAME);
-        panel.click(Part::Control(index(&panel, "커서 모양")));
+        panel.click(Part::Control(index(&panel, "Cursor shape")));
         assert!(panel.entries(&FRAME).iter().all(|rect| rect.y + rect.height <= 632.0));
         assert_eq!(panel.click(Part::Entry(1)), set(&["appearance", "cursorStyle"], json!("block")));
     }

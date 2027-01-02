@@ -2,6 +2,7 @@
 use crate::canvas::Canvas;
 use crate::draw::{field, icon, pixels};
 use crate::font::Fonts;
+use crate::language::tr;
 use crate::settings::{Control, Frame, Item, Panel, Part, SECTIONS, TextKind};
 use crate::strip::{Hit, Rect};
 use crate::theme::Theme;
@@ -61,8 +62,16 @@ pub fn panel(canvas: &mut Canvas, fonts: &mut Fonts, panel: &Panel, frame: &Fram
 
     let close = panel.close_button(frame);
     let title = Rect { x: frame.rect.x + 8.0 * frame.scale, width: 100.0 * frame.scale, ..close };
-    boxed(canvas, fonts, title, "설정", false, face, theme.foreground);
-    boxed(canvas, fonts, panel.file_button(frame), "파일 열기", true, style.face(Part::OpenFile), theme.foreground);
+    boxed(canvas, fonts, title, tr(["Settings", "설정"]), false, face, theme.foreground);
+    boxed(
+        canvas,
+        fonts,
+        panel.file_button(frame),
+        tr(["Open file", "파일 열기"]),
+        true,
+        style.face(Part::OpenFile),
+        theme.foreground,
+    );
     if style.is_over(Part::Close) {
         let (x, y, width, height) = pixels(close);
         canvas.rect(x, y, width, height, theme.muted(50));
@@ -72,7 +81,7 @@ pub fn panel(canvas: &mut Canvas, fonts: &mut Fonts, panel: &Panel, frame: &Fram
         let rect = panel.section_button(index, frame);
         let selected = index == panel.section;
         let shade = if style.is_over(Part::Section(index)) { theme.muted(34) } else { face };
-        boxed(canvas, fonts, rect, name, true, shade, theme.muted(if selected { 255 } else { 150 }));
+        boxed(canvas, fonts, rect, tr(*name), true, shade, theme.muted(if selected { 255 } else { 150 }));
         let (x, y, width, height) = pixels(rect);
         let line = if selected { 2 * line } else { line };
         canvas.rect(x, y + height - line, width, line, theme.muted(if selected { 180 } else { 50 }));
@@ -217,8 +226,8 @@ fn control(
         Control::Shortcut(value) => {
             let recording = panel.recording == Some(index);
             let (text, strength) = match (recording, value.is_empty()) {
-                (true, _) => ("단축키를 누르세요", 180),
-                (_, true) => ("없음", 120),
+                (true, _) => (tr(["Press the shortcut", "단축키를 누르세요"]), 180),
+                (_, true) => (tr(["None", "없음"]), 120),
                 _ => (value.as_str(), 255),
             };
             boxed(canvas, fonts, rect, text, false, face, theme.muted(strength));

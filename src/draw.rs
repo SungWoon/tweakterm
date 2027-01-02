@@ -12,6 +12,7 @@ use crate::canvas::{Canvas, cells};
 use crate::draw_settings::{self, Style};
 use crate::font::Fonts;
 use crate::input::TextInput;
+use crate::language::tr;
 use crate::strip::{Hit, Rect, Strip};
 use crate::tab::Tab;
 use crate::theme::{Theme, blend};
@@ -347,7 +348,7 @@ fn search_bar(
     }
     let count = match (search.input.text().is_empty(), search.found.len()) {
         (true, _) => String::new(),
-        (_, 0) => "없음".into(),
+        (_, 0) => tr(["None", "없음"]).into(),
         (_, count) => format!("{}/{count}", search.current + 1),
     };
     let text_y = y + (height - fonts.cell_height) / 2;
@@ -356,7 +357,7 @@ fn search_bar(
     canvas.text(fonts, count_x, text_y, &count, theme.muted(180));
     let limit = count_x.saturating_sub(x + 2 * gap);
     if search.input.text().is_empty() && !(search.focused && !look.preedit.is_empty()) {
-        let hint = fonts.fit("출력에서 찾기", limit);
+        let hint = fonts.fit(tr(["Find in output", "출력에서 찾기"]), limit);
         canvas.text(fonts, x + gap, text_y, &hint, theme.muted(110));
     }
     if search.focused {
